@@ -179,7 +179,7 @@ def test_limits_is_frozen() -> None:
 # --- Load ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("rebound", [0, 0.0, 0.5, 1, 1.0])
+@pytest.mark.parametrize("rebound", [0, 0.0, 0.5, 1, 1.0, 1.0000001, 1.5, 2, 2.0, -0.0])
 def test_load_accepts_rebound_boundaries_as_floats(rebound: float) -> None:
     load = Load(lim(1, 1, 1), rebound)
 
@@ -187,13 +187,123 @@ def test_load_accepts_rebound_boundaries_as_floats(rebound: float) -> None:
     assert type(load.rebound) is float
 
 
+def test_load_stores_an_int_two_as_float_two() -> None:
+    assert Load(lim(1, 1, 1), 2).rebound == 2.0
+
+
 @pytest.mark.parametrize(
-    "rebound", [-1e-12, 1.0000001, -1, 2, math.nan, math.inf, True, None, "0.5"]
+    "rebound",
+    [
+        -1e-12,
+        -1,
+        2.0000001,
+        3,
+        math.nan,
+        math.inf,
+        -math.inf,
+        True,
+        False,
+        None,
+        "0.5",
+        "2",
+        [1],
+        b"1",
+    ],
 )
-def test_load_rejects_rebound_outside_zero_to_one(rebound: object) -> None:
+def test_load_rejects_rebound_outside_zero_to_two(rebound: object) -> None:
     with pytest.raises(ConfigError) as error:
         Load(lim(1, 1, 1), rebound)  # type: ignore[arg-type]  # deliberately malformed
     assert field_of(error) == "rebound"
+    assert isinstance(error.value, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("rebound", "shown"),
+    [(-1, "-1.0"), (-1e-12, "-1e-12"), (2.0000001, "2.0000001"), (3, "3.0")],
+)
+def test_load_rebound_out_of_range_message_names_the_bound(
+    rebound: float, shown: str
+) -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), rebound)
+    assert str(error.value) == f"rebound: must be within 0..2, got {shown}"
+    assert "0..1" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "rebound", [math.nan, math.inf, -math.inf, True, None, "0.5", [1.0]]
+)
+def test_load_rebound_non_numbers_get_no_range_message(rebound: object) -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), rebound)  # type: ignore[arg-type]  # deliberately malformed
+    assert field_of(error) == "rebound"
+    assert "must be within 0..2" not in str(error.value)
+
+
+def test_load_rebound_numpy_floats() -> None:
+    import numpy as np
+
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), np.float64(2.5))
+    assert str(error.value) == "rebound: must be within 0..2, got 2.5"
+    assert Load(lim(1, 1, 1), np.float64(2.0)).rebound == 2.0
+
+
+def test_load_checks_limits_before_a_bad_rebound() -> None:
+    with pytest.raises(ConfigError) as error:
+        Load("x", 3)  # type: ignore[arg-type]  # deliberately malformed
+    assert field_of(error) == "limits"
+
+
+def test_load_checks_a_bad_rebound_before_later_fields() -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), 3, min_saving_percent=-1, power_kw=0)
+    assert field_of(error) == "rebound"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field"),
+    [({"min_saving_percent": -1}, "min_saving_percent"), ({"power_kw": 0}, "power_kw")],
+)
+def test_load_valid_rebound_two_still_reports_later_fields(
+    kwargs: dict[str, float], field: str
+) -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), 2, **kwargs)
+    assert field_of(error) == field
+
+
+def test_load_stays_frozen_with_an_unchanged_signature() -> None:
+    import dataclasses
+    import inspect
+
+    import energy_optimization.interruptible as package
+
+    load = Load(lim(1, 1, 1), 2)
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        load.rebound = 1.0  # type: ignore[misc]  # proving frozenness
+    assert package.Load is Load
+    parameters = inspect.signature(Load).parameters
+    assert list(parameters) == ["limits", "rebound", "min_saving_percent", "power_kw"]
+    assert parameters["min_saving_percent"].default == 0.0
+    assert parameters["power_kw"].default is None
+
+
+def test_rebound_widening_does_not_leak_into_common_or_ev() -> None:
+    from energy_optimization.common import check_number
+    from energy_optimization.ev.model import Settings
+
+    assert check_number("rebound", 2, "") == 2.0
+    with pytest.raises(ConfigError) as error:
+        Settings(
+            phase_budget=16.0,
+            phase_threshold=1.0,
+            fallback_current=6,
+            timezone="UTC",
+            waiting_premium_per_hour=1.5,
+        )
+    assert field_of(error) == "waiting_premium_per_hour"
 
 
 @pytest.mark.parametrize("percent", [0, 0.0, 12.5, 1e6])

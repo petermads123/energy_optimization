@@ -269,7 +269,7 @@ non-finite numbers refused. Per-field ranges are checked first, then the cross-c
 |---|---|
 | `class LoadState(StrEnum)`: `ON = "on"`, `OFF = "off"` | A quarter's state, in history, plan and decision. |
 | `Limits(max_off_run: int, window_off_budget: int, window_length: int, min_on_after_off: int = 0, min_off_run: int = 1)`; property `history_needed -> int` | X, Y, Z, N and M. X, Y, Z, M at least 1, N at least 0 (0 behaves as 1); Y at most Z (names `window_off_budget`); M at most X and at most Y (names `min_off_run`). `history_needed` is `max(Z - 1, X, N)`. |
-| `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float \| None = None)` | `rebound` in [0, 1]; `min_saving_percent` at least 0; `power_kw` above 0 or None. |
+| `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float \| None = None)` | `rebound` in [0, 2] (above 1 the on-quarters after an off period cost more than the energy saved); `min_saving_percent` at least 0; `power_kw` above 0 or None. |
 | `LoadSnapshot(now: datetime, load: Load, prices: PriceSeries, history: tuple[LoadState, ...] = (), force_on: bool = False)` | One call's input; `history` oldest first, any ordered iterable accepted (a string, set or mapping is refused), a non-`LoadState` entry refused naming its index. |
 | `main() -> None` | Showcase: a fridge's limits and a snapshot, then `ConfigError` for M > X. |
 
@@ -439,7 +439,7 @@ fold; the grid helpers and price types; and the `main` showcase.
 
 Covers `src/energy_optimization/interruptible/model.py` (T7, T8): `Limits` range checks
 before cross-checks and the field each names, integral floats, bools and fractions per field,
-`history_needed`; `Load` bounds for `rebound`, `min_saving_percent` and `power_kw`;
+`history_needed`; `Load` bounds for `rebound` (0 to 2: the accepted set stored as floats, the refused set and exact messages, numpy floats, check order, no leak into `common` or `ev`), `min_saving_percent` and `power_kw`;
 `LoadSnapshot` history normalisation, the index named in a bad entry, unordered history
 refused, `force_on`, naive `now`, wrong `load` and `prices`; the `LoadState` members and values; and the `main` showcase.
 
@@ -453,7 +453,7 @@ values, `LoadSchedule` defaults and plan normalisation, frozenness, comparison b
 Covers `src/energy_optimization/interruptible/scheduler.py` (T1-T9, T11-T14, T16): two
 `hypothesis` properties checked by an oracle written in the test file from the concept's
 rules (T1: no limit broken, counting history; T2: the plan equals the brute-force cheapest,
-then fewest off, then earliest off, with history, rebound and minimum saving); flat prices at
+then fewest off, then earliest off, with history, rebound (drawn from 0 up to 2) and minimum saving); flat prices at
 r = 1 and the run-in-progress readings of A3 (T3); each history boundary for X, the window
 and N (T4); the override (T5); the figures, including the forced continuation longer than the
 horizon (the defect this step found) and negative or zero always-on cost (T6); history

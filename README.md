@@ -4,7 +4,7 @@ Energy optimization for a household: pure-Python decision cores that take one co
 snapshot and return what to do now. Built to be called from a Home Assistant / AppDaemon
 app, which gathers the input and executes the actions.
 
-**Version:** 0.2.1
+**Version:** 0.3.0
 
 ## What is in the package
 
@@ -12,7 +12,7 @@ app, which gathers the input and executes the actions.
   one shared grid connection may charge, within per-phase safety limits.
 - `energy_optimization.interruptible` plans interruptible loads (a fridge, a water heater,
   a pump) that may be switched off for bounded periods: off in the expensive quarters, on
-  in the rest, within a maximum off run, a share of off time per rolling window, a
+  in the rest (rebound up to 2), within a maximum off run, a share of off time per rolling window, a
   minimum on time after an off period and a minimum off block.
 - `energy_optimization.common` is what both share: the price types, `ConfigError`,
   `SolverError` and the quarter-hour grid helpers.

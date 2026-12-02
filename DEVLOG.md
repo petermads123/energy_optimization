@@ -3,6 +3,20 @@
 One entry per version, newest first: what changed, then the files it touched. `/finish`
 writes each entry in the commit that opens the pull request.
 
+## 0.3.0 — 2026-12-02
+
+An interruptible load's `rebound` may now be anything from 0 to 2, where it used to stop at 1.
+A rebound above 1 means the quarters after an off period cost more than the off period saved,
+so the scheduler only switches off when the price drop is large enough; flat positive prices
+keep the load on, and a value above 2 is still refused with a `ConfigError` naming `rebound`.
+The scheduler itself is unchanged; only the bound in `Load` moved.
+
+Files:
+- `src/energy_optimization/interruptible/model.py`
+- `tests/test_interruptible_model.py`, `tests/test_interruptible_schedule.py`
+- `development/` (the feature's state)
+- `STRUCTURE.md`, `README.md`, `DEVLOG.md`, `pyproject.toml`
+
 ## 0.2.1 — 2026-11-20
 
 Test runs now report their progress live, as in template 0.2.4. A small pytest plugin,

@@ -104,9 +104,10 @@ class Load:
 
     Attributes:
         limits: The off-time limits.
-        rebound: The share, in [0, 1], of the energy not used while off that is
-            used again in the on-quarters right after; 1 is everything coming
-            back, 0 a true saving.
+        rebound: The energy used again in the on-quarters right after an off
+            period, as a multiple of the energy not used while off, in [0, 2]:
+            0 is a true saving, 1 is everything coming back, above 1 is more
+            coming back than was saved.
         min_saving_percent: An off period is only planned if it saves at least
             this percentage of what its affected quarters would cost always on;
             at least 0.
@@ -124,8 +125,8 @@ class Load:
         if not isinstance(self.limits, Limits):
             raise fail("limits", f"must be Limits, got {self.limits!r}")
         rebound = check_number("rebound", self.rebound)
-        if not 0 <= rebound <= 1:
-            raise fail("rebound", f"must be within 0..1, got {rebound}")
+        if not 0 <= rebound <= 2:
+            raise fail("rebound", f"must be within 0..2, got {rebound}")
         saving = check_number("min_saving_percent", self.min_saving_percent)
         if saving < 0:
             raise fail("min_saving_percent", f"must be ≥ 0, got {saving}")

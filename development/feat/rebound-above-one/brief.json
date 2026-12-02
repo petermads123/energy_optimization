@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "feature": "rebound-above-one",
+  "title": "Rebound above one",
+  "branch": "feat/rebound-above-one",
+  "bump": "minor",
+  "status": "review",
+  "summary": "Load.rebound accepts 0 to 2, so a load can be modelled as using more after an off period than it saved",
+  "current_round": 1,
+  "rounds": [
+    {
+      "n": 1,
+      "name": "Rebound 0..2",
+      "slug": "rebound-0-2",
+      "branch": "feat/rebound-above-one--r1",
+      "status": "merged",
+      "summary": "Load.rebound accepts 0..2; docstring and tests, r=2 cases and wider property draws"
+    }
+  ],
+  "pr": "https://github.com/petermads123/energy_optimization/pull/10",
+  "kind": "feature"
+}
