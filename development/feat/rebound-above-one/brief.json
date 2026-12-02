@@ -13,7 +13,7 @@
       "name": "Rebound 0..2",
       "slug": "rebound-0-2",
       "branch": "feat/rebound-above-one--r1",
-      "status": "planned",
+      "status": "running",
       "summary": "Load.rebound accepts 0..2; docstring and tests, r=2 cases and wider property draws"
     }
   ],

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "round": 1,
+  "name": "Rebound 0..2",
+  "branch": "feat/rebound-above-one--r1",
+  "status": "running",
+  "step": 1,
+  "steps": [
+    "Conceptualize",
+    "Plan",
+    "Implement",
+    "Verify",
+    "Test design",
+    "Write tests",
+    "Run tests",
+    "Concept check",
+    "Close"
+  ],
+  "attempt": 0,
+  "question": "",
+  "note": "starting"
+}
