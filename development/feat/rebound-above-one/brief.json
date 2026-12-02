@@ -17,6 +17,6 @@
       "summary": "Load.rebound accepts 0..2; docstring and tests, r=2 cases and wider property draws"
     }
   ],
-  "pr": "",
+  "pr": "https://github.com/petermads123/energy_optimization/pull/10",
   "kind": "feature"
 }
