@@ -4,10 +4,19 @@
   "title": "Rebound above one",
   "branch": "feat/rebound-above-one",
   "bump": "minor",
-  "status": "concept",
+  "status": "rounds",
   "summary": "Load.rebound accepts 0 to 2, so a load can be modelled as using more after an off period than it saved",
-  "current_round": 0,
-  "rounds": [],
+  "current_round": 1,
+  "rounds": [
+    {
+      "n": 1,
+      "name": "Rebound 0..2",
+      "slug": "rebound-0-2",
+      "branch": "feat/rebound-above-one--r1",
+      "status": "planned",
+      "summary": "Load.rebound accepts 0..2; docstring and tests, r=2 cases and wider property draws"
+    }
+  ],
   "pr": "",
   "kind": "feature"
 }
