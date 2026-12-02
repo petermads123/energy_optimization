@@ -261,3 +261,14 @@ Cases (deduplicated across the four lenses):
 
 ## 7. Run tests
 - 2026-12-02: selected 4 of 18: tests/test_common.py (imports energy_optimization.interruptible.model), tests/test_interruptible_model.py (changed), tests/test_interruptible_result.py (imports energy_optimization.interruptible.model), tests/test_interruptible_schedule.py (changed). 381 passed; ruff check, ruff format --check, mypy clean.
+
+## 8. Concept check
+- checker 1: pass. Meets the concept and AC1-AC11; `Load.__post_init__` accepts [0, 2] (model.py:128-129), docstring reworded, only `interruptible/model.py` changed under `src/`. Targeted tests passed (96).
+- checker 2: pass. Rebound bound and message as agreed, r>1 tests cover AC4-AC8 and AC10, `cases()` draws 1.5 and 2.0 (AC9). 303 passed in the two touched test files.
+- checker 3: pass. `Load(Limits(1,1,1), 2)` gives 2.0, 3 raises `rebound: must be within 0..2, got 3.0`; r2, T13 and model tests pass (39).
+- Binding answer (a) followed: flat negative prices at r=2 plan off periods and equal the oracle; flat positive stay on. BRIEF F2 is corrected by the main session after the round.
+
+Result: 3 of 3 pass.
+
+## 9. Close
+Round 1 closed and merged into feat/rebound-above-one.
