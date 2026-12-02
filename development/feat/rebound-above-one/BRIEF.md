@@ -108,8 +108,9 @@ flat price saves nothing.
 - Larger rebound only prunes off arcs, so solve time should not rise; one T13 (192 quarters)
   run at r=2 is worth having.
 - Negative prices: a negative tail makes cost more negative as rebound grows, so r=2 amplifies
-  turning off to pull the rebound onto negative quarters (already so at r=1). Pin flat positive
-  and flat negative at r=2 (stay on) and a negative tail against the oracle.
+  turning off to pull the rebound onto negative quarters (already so at r=1). Pin flat positive at r=2
+  (stays on), flat negative at r=2 (plans off; superseded by answer (a)) and a negative tail
+  against the oracle.
 - Figures: `_past_horizon` and the history constant scale with rebound, so `saving_percent` of
   a forced continuation can go further negative at r=2; add an r=2 case to T6.
 - Caller: forbrugsstyring must pin the new version before sending rebound > 1.

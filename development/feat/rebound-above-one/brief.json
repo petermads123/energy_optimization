@@ -4,7 +4,7 @@
   "title": "Rebound above one",
   "branch": "feat/rebound-above-one",
   "bump": "minor",
-  "status": "final",
+  "status": "review",
   "summary": "Load.rebound accepts 0 to 2, so a load can be modelled as using more after an off period than it saved",
   "current_round": 1,
   "rounds": [
