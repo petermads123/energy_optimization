@@ -277,7 +277,7 @@ def cases(draw: st.DrawFn, max_horizon: int, max_history: int) -> Case:
     return Case(
         prices=tuple(float(p) for p in prices),
         limits=lim(x, y, z, n, m),
-        rebound=draw(st.sampled_from([0.0, 0.25, 0.5, 1.0])),
+        rebound=draw(st.sampled_from([0.0, 0.25, 0.5, 1.0, 1.5, 2.0])),
         history=tuple(states),
         percent=draw(st.sampled_from([0.0, 0.0, 10.0, 50.0])),
         force_on=draw(st.booleans()),
@@ -1401,6 +1401,358 @@ def test_t13_a_192_quarter_horizon_with_a_day_long_window_solves_within_ten_seco
     rng = random.Random(seed)
     day = [4.0 + 3.0 * ((t % 96) / 96) + rng.uniform(-1.5, 1.5) for t in range(192)]
     snapshot = snap(day, lim(8, 32, 96, 4, 2), 0.8)
+
+    began = time.perf_counter()
+    result = schedule(snapshot)
+    elapsed = time.perf_counter() - began
+
+    assert elapsed < 10.0
+    assert len(result.plan) == 192
+    assert result.plan[-4:] == tuple(q for q in result.plan[-4:] if q.state is ON)
+    states = shape(result)
+    assert all(states[i : i + 96].count("-") <= 32 for i in range(len(states)))
+
+
+# --- rebound above one (0..2) ----------------------------------------------------------
+
+
+def oracle_matches(
+    result: LoadSchedule,
+    prices: Sequence[float],
+    limits: Limits,
+    rebound: float,
+    history: str = "",
+    percent: float = 0.0,
+) -> None:
+    expected, _ = best_plan(prices, limits, rebound, hist(history), percent, False)
+    assert tuple(q.state is OFF for q in result.plan) == expected
+
+
+@pytest.mark.parametrize("rebound", [1.5, 2.0])
+def test_r2_flat_positive_prices_stay_on(rebound: float) -> None:
+    result = run([2.0] * 8, lim(4, 8, 8, 1, 1), rebound)
+
+    assert shape(result) == "+" * 8
+    assert result.state is ON
+    assert result.reason.code is ReasonCode.NO_SAVING
+    assert result.saving_percent == 0.0
+
+
+def test_r2_flat_negative_prices_plan_off_periods_like_the_oracle() -> None:
+    prices = [-2.0] * 8
+    limits = lim(4, 8, 8, 1, 1)
+
+    result = run(prices, limits, 2.0)
+
+    assert shape(result) == "----+--+"
+    assert result.reason.code is ReasonCode.PLANNED_OFF
+    assert result.saving_percent == pytest.approx(75.0)
+    oracle_matches(result, prices, limits, 2.0)
+    assert shape(run(prices, limits, 1.0)) == "+" * 8
+    assert run(prices, limits, 1.0).reason.code is ReasonCode.NO_SAVING
+
+
+@pytest.mark.parametrize(
+    ("prices", "rebound", "expected", "code", "percent"),
+    [
+        ([5.0, 2.0], 2.0, "-+", ReasonCode.PLANNED_OFF, 100 / 7),
+        ([3.0, 2.0], 2.0, "++", ReasonCode.NO_SAVING, 0.0),
+        ([3.0, 2.0], 1.0, "-+", ReasonCode.PLANNED_OFF, 20.0),
+    ],
+)
+def test_r2_price_drop_used_only_above_twice_the_rebound_price(
+    prices: list[float],
+    rebound: float,
+    expected: str,
+    code: ReasonCode,
+    percent: float,
+) -> None:
+    limits = lim(1, 1, 1, 0, 1)
+
+    result = run(prices, limits, rebound)
+
+    assert shape(result) == expected
+    assert result.reason.code is code
+    assert result.saving_percent == pytest.approx(percent)
+    oracle_matches(result, prices, limits, rebound)
+
+
+def test_r2_forced_continuation_costs_more_than_always_on() -> None:
+    prices = [1.0] * 6
+    limits = lim(4, 4, 4, 0, 4)
+
+    result = run(prices, limits, 2.0, "-", power=4.0)
+
+    assert shape(result) == "---+++"
+    assert result.reason.code is ReasonCode.MIN_OFF_RUN
+    assert result.always_on_cost == pytest.approx(8.0)
+    assert result.planned_cost == pytest.approx(11.0)
+    assert result.saving == pytest.approx(-3.0)
+    assert result.saving_percent == pytest.approx(-37.5)
+    contrast = run(prices, limits, 1.0, "-", power=4.0)
+    assert contrast.always_on_cost == pytest.approx(7.0)
+    assert contrast.planned_cost == pytest.approx(7.0)
+    assert contrast.saving == pytest.approx(0.0)
+    assert contrast.saving_percent == pytest.approx(0.0)
+
+
+def test_r2_negative_tail_matches_the_oracle() -> None:
+    prices = [2.0, -1.5, -1.0, -1.0, 2.0]
+    limits = lim(1, 2, 4, 0, 1)
+
+    at_one = run(prices, limits, 1.0)
+    at_two = run(prices, limits, 2.0)
+
+    assert shape(at_one) == "-++++"
+    assert shape(at_two) == "-+-++"
+    oracle_matches(at_one, prices, limits, 1.0)
+    oracle_matches(at_two, prices, limits, 2.0)
+
+
+@pytest.mark.parametrize("rebound", [0.0, 1.0])
+def test_r2_minimal_negative_tail_stays_on_below_two(rebound: float) -> None:
+    result = run([-1.5, -1.0], lim(1, 1, 1, 0, 1), rebound)
+
+    assert shape(result) == "++"
+    assert result.reason.code is ReasonCode.NO_SAVING
+
+
+def test_r2_minimal_negative_tail_goes_off_at_two() -> None:
+    result = run([-1.5, -1.0], lim(1, 1, 1, 0, 1), 2.0)
+
+    assert shape(result) == "-+"
+    assert result.reason.code is ReasonCode.PLANNED_OFF
+    assert result.saving_percent == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize(("percent", "expected"), [(14.0, "-+"), (15.0, "++")])
+def test_r2_min_saving_percent_threshold_on_the_price_drop(
+    percent: float, expected: str
+) -> None:
+    prices = [5.0, 2.0]
+    limits = lim(1, 1, 1, 0, 1)
+
+    result = run(prices, limits, 2.0, "", percent)
+
+    assert shape(result) == expected
+    if expected == "++":
+        assert result.reason.code is ReasonCode.NO_SAVING
+        assert result.saving_percent == 0.0
+    else:
+        assert result.reason.code is ReasonCode.PLANNED_OFF
+    oracle_matches(result, prices, limits, 2.0, "", percent)
+
+
+def test_r2_huge_minimum_saving_removes_every_off_arc() -> None:
+    result = run([-2.0] * 8, lim(4, 8, 8, 1, 1), 2.0, "", 1000.0)
+
+    assert shape(result) == "+" * 8
+    assert result.reason.code is ReasonCode.NO_SAVING
+    assert result.saving_percent == 0.0
+
+
+def test_r2_end_of_horizon_keeps_the_last_n_quarters_on() -> None:
+    prices = [-2.0] * 8
+    limits = lim(2, 4, 8, 2, 1)
+
+    result = run(prices, limits, 2.0)
+
+    oracle_matches(result, prices, limits, 2.0)
+    states = shape(result)
+    assert states[-2:] == "++"
+    assert "---" not in states
+    assert states.count("-") <= 4
+    assert result.saving_percent is not None
+    assert result.saving_percent == result.saving_percent  # not NaN
+
+
+def test_r2_money_fields_are_consistent_for_a_net_saving() -> None:
+    result = run([5.0, 2.0], lim(1, 1, 1, 0, 1), 2.0, power=4.0)
+
+    assert result.always_on_cost == pytest.approx(7.0)
+    assert result.planned_cost == pytest.approx(6.0)
+    assert result.saving == pytest.approx(1.0)
+    assert result.saving_percent == pytest.approx(100 / 7)
+
+
+def test_r2_history_that_breaks_a_limit_is_accepted() -> None:
+    prices = [5.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    limits = lim(2, 2, 4, 0, 1)
+
+    result = run(prices, limits, 2.0, "-----", power=1.0)
+
+    assert result.state is ON
+    oracle_matches(result, prices, limits, 2.0, "-----")
+    assert result.saving_percent is not None
+    assert result.saving_percent == result.saving_percent
+
+
+def test_r2_forced_run_longer_than_the_horizon_gives_a_finite_negative_saving() -> None:
+    result = run([1.0] * 2, lim(8, 8, 8, 0, 8), 2.0, "-", power=1.0)
+
+    assert result.state is OFF
+    assert result.reason.code is ReasonCode.MIN_OFF_RUN
+    assert result.saving_percent is not None
+    assert result.saving_percent < 0
+    assert result.planned_cost is not None
+    assert result.always_on_cost is not None
+    assert result.planned_cost > result.always_on_cost
+
+
+def test_r2_zero_prices_give_no_division_error() -> None:
+    result = run([0.0] * 8, lim(4, 8, 8, 1, 1), 2.0, power=2.0)
+    at_one = run([0.0] * 8, lim(4, 8, 8, 1, 1), 1.0, power=2.0)
+
+    assert shape(result) == "+" * 8
+    assert result.reason.code is ReasonCode.NO_SAVING
+    assert result.saving_percent == at_one.saving_percent
+
+
+def test_r2_no_prices_gives_no_prices_as_at_one() -> None:
+    later = T0 + timedelta(hours=5)
+    unusable = series([1.0, 1.0], start=later)
+
+    def go(rebound: float) -> LoadSchedule:
+        return schedule(LoadSnapshot(T0, Load(lim(4, 8, 8, 1, 1), rebound), unusable))
+
+    result = go(2.0)
+
+    assert result.state is ON
+    assert result.reason.code is ReasonCode.NO_PRICES
+    assert result.plan == ()
+    assert result.saving_percent is None
+    assert result == go(1.0)
+
+
+def test_r2_force_on_wins_over_a_plan_that_would_go_off() -> None:
+    result = run([-2.0] * 8, lim(4, 8, 8, 1, 1), 2.0, force_on=True)
+
+    assert result.state is ON
+    assert result.reason.code is ReasonCode.FORCED_ON
+
+
+def test_r2_naive_now_is_still_refused() -> None:
+    from energy_optimization.common import ConfigError
+
+    with pytest.raises(ConfigError) as error:
+        LoadSnapshot(
+            now=datetime.fromisoformat("2026-10-21T17:00:00"),
+            load=Load(lim(1, 1, 1), 2.0),
+            prices=series([1.0]),
+        )
+    assert error.value.field == "now"
+
+
+def test_r2_out_of_range_rebound_never_reaches_a_snapshot() -> None:
+    from energy_optimization.common import ConfigError
+
+    with pytest.raises(ConfigError) as error:
+        LoadSnapshot(T0, Load(lim(4, 8, 8, 1, 1), 2.5), series([1.0]))
+    assert error.value.field == "rebound"
+    assert str(error.value) == "rebound: must be within 0..2, got 2.5"
+
+
+def test_r2_repeated_calls_are_equal_and_the_input_is_unchanged() -> None:
+    snapshot = snap([-2.0] * 8, lim(4, 8, 8, 1, 1), 2.0)
+    copy_of = copy.deepcopy(snapshot)
+
+    first = schedule(snapshot)
+    second = schedule(snapshot)
+
+    assert first == second
+    assert shape(first) == "----+--+"
+    assert snapshot == copy_of
+    assert snapshot.load.rebound == 2.0
+    assert type(snapshot.load.rebound) is float
+
+
+def test_r2_solver_options_equal_those_at_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    spy = spied(monkeypatch)
+    run(*SMALL[:2], 2.0)
+    at_two = [options(spy, n) for n in range(len(spy.calls))]
+    spy2 = spied(monkeypatch)
+    run(*SMALL[:2], 1.0)
+    at_one = [options(spy2, n) for n in range(len(spy2.calls))]
+
+    assert at_two == at_one
+    assert all("time_limit" not in call for call in spy.calls)
+
+
+def test_r2_a_failed_solve_is_retried_once_with_presolve_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spy = spied(monkeypatch, without_point(1))
+
+    result = run([-2.0] * 8, lim(4, 8, 8, 1, 1), 2.0)
+
+    assert shape(result) == "----+--+"
+    assert [options(spy, n)["presolve"] for n in range(2)] == [True, False]
+
+
+def test_r2_two_failures_raise_with_the_retrys_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spy = spied(monkeypatch, without_point(2, "first"), without_point(2, "second"))
+
+    with pytest.raises(SolverError) as error:
+        run([-2.0] * 8, lim(4, 8, 8, 1, 1), 2.0)
+
+    assert error.value.status == 2
+    assert error.value.message == "second"
+    assert len(spy.calls) == 2
+    assert options(spy, 1)["presolve"] is False
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    cases(max_horizon=10, max_history=12),
+    st.sampled_from([1.5, 2.0]),
+    st.sampled_from([None, 4.0]),
+)
+def test_r2_result_contract_and_oracle_with_high_rebound(
+    case: Case, rebound: float, power: float | None
+) -> None:
+    result = run(
+        case.prices,
+        case.limits,
+        rebound,
+        case.history,
+        case.percent,
+        power,
+        case.force_on,
+    )
+
+    expected, _ = best_plan(
+        case.prices, case.limits, rebound, case.history, case.percent, case.force_on
+    )
+    assert tuple(q.state is OFF for q in result.plan) == expected
+    assert result.state is result.plan[0].state
+    assert all(q.start.tzinfo is UTC for q in result.plan)
+    if result.saving_percent is not None:
+        assert result.saving_percent == result.saving_percent
+        assert abs(result.saving_percent) != float("inf")
+        if result.saving_percent < 0:
+            assert result.reason.code is not ReasonCode.PLANNED_OFF
+
+
+def test_r2_public_api_end_to_end() -> None:
+    result = run([5.0, 2.0], lim(1, 1, 1, 0, 1), 2.0)
+
+    assert result.state is OFF
+    assert shape(result) == "-+"
+    assert result.reason.code is ReasonCode.PLANNED_OFF
+    assert result.saving_percent == pytest.approx(100 / 7)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_t13_a_192_quarter_horizon_at_rebound_two_solves_within_ten_seconds(
+    seed: int,
+) -> None:
+    import random
+
+    rng = random.Random(seed)
+    day = [4.0 + 3.0 * ((t % 96) / 96) + rng.uniform(-1.5, 1.5) for t in range(192)]
+    snapshot = snap(day, lim(8, 32, 96, 4, 2), 2.0)
 
     began = time.perf_counter()
     result = schedule(snapshot)

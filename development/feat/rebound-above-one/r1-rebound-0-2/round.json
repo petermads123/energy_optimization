@@ -4,7 +4,7 @@
   "name": "Rebound 0..2",
   "branch": "feat/rebound-above-one--r1",
   "status": "running",
-  "step": 6,
+  "step": 7,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "writing tests"
+  "note": "tests written: model rebound 0..2 and schedule at r up to 2; 303 pass"
 }

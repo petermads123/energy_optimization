@@ -252,3 +252,9 @@ Cases (deduplicated across the four lenses):
 - Load: accepted set 0, 0.0, 0.5, 1, 1.0, 1.0000001, 1.5, 2, 2.0 stored as float; refused -1e-12, -1, 2.0000001, 3, nan, inf, -inf, True, False, None, strings, list, bytes, np.float64(2.5) naming `rebound`; exact messages (`got 3.0`, `got -1e-12`, `got 2.0000001`); non-numbers not given the range message; check order (limits, rebound, min_saving_percent, power_kw); frozen; ConfigError exported and a ValueError.
 - schedule at r = 1.5 and 2: flat positive stays on; flat negative equals the oracle (answer (a)); price-drop break-even; negative tail; forced continuation figures; money consistency; min_saving_percent threshold 14 / 15; end-of-horizon N; history breaking limits; zero always-on cost; no prices; force_on; naive now; purity and solver options; solver retry/failure; public-API end to end; T13 at r = 2; hypothesis T1/T2/T11 with rebound drawn up to 2.0 plus a result-contract property.
 - Showcases and ev/common isolation (low).
+
+## 6. Write tests
+- `tests/test_interruptible_model.py`: the two old rebound tests replaced by the 0..2 contract (accepted set stored as float, refused set naming `rebound`, exact messages, no range message for non-numbers, numpy floats, check order, frozen and signature, common/ev isolation).
+- `tests/test_interruptible_schedule.py`: `cases()` draws rebound from 0, 0.25, 0.5, 1, 1.5, 2 (T1, T2, T11 now cover it); new `test_r2_*` tests (flat positive/negative, price-drop break-even, negative tail, forced continuation figures, min-saving threshold, end of horizon, history over limits, no prices, force_on, naive now, purity, solver options and retry, result-contract property) and a T13 test at r = 2.
+- Dropped as duplicates: separate "no leak into ev" showcase checks beyond the one isolation test; the showcase test already exists and is unchanged.
+- Run once (venv): 303 passed in the two files; ruff, ruff format, mypy clean. No failures to report.
