@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "feature": "rebound-above-one",
+  "title": "Rebound above one",
+  "branch": "feat/rebound-above-one",
+  "bump": "minor",
+  "status": "concept",
+  "summary": "Load.rebound accepts 0 to 2, so a load can be modelled as using more after an off period than it saved",
+  "current_round": 0,
+  "rounds": [],
+  "pr": "",
+  "kind": "feature"
+}
