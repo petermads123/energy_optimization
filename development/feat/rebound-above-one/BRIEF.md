@@ -24,8 +24,9 @@ flat price saves nothing.
   everything outside, NaN, inf, bools, `None` and strings with `ConfigError` naming `rebound`;
   the message reads `must be within 0..2, got <value>`.
 - **F2** At rebound above 1 the scheduler plans an off period only when it saves: flat positive
-  and flat negative prices at rebound 2 stay on (NO_SAVING), a large enough price drop is still
-  used, a too small one is not.
+  prices at rebound 2 stay on (NO_SAVING), a large enough price drop is still used, a too small
+  one is not. Flat negative prices at rebound 2 do plan off periods (the extra catch-up lands on
+  negative prices), and the plan equals the brute-force oracle (round 1, answer (a)).
 - **F3** The hypothesis properties (no limit broken; plan equals the brute-force oracle) also
   draw rebound 1.5 and 2.0 and pass.
 - **F4** Nothing changes for rebound ≤ 1: every existing test passes unchanged, except the
@@ -68,6 +69,8 @@ flat price saves nothing.
 - Bump `minor` (0.3.0): wider accepted input, no caller breaks.
 - Upper bound 2 (the caller's 200 %), an inline literal like the existing bounds.
 - One round.
+- Flat negative prices at r > 1 plan off periods; no scheduler rule against it (round 1, step 1,
+  answer (a): the maths stays linear and unchanged).
 - Moving `1.0000001` and `2` to accepted is a deliberate spec change, recorded in the round log.
 
 ## Scout findings
