@@ -98,3 +98,124 @@ period only when the linear cost model says it saves, and the tests pin that at 
   (`:581`) scales with rebound; the negative figures must be computed by hand from those.
 - Existing tests named `..._full_rebound_...` at r = 1 must stay untouched.
 - Hypothesis run time grows with the wider draw; keep `max_examples` and horizons as they are.
+
+## 2. Plan
+
+All figures below were computed by running `schedule` and the test file's `best_plan` oracle
+with the validator bypassed (rebound set past the old 0..1 check), and agree with the arc
+formulas in `scheduler.py:197-208`, `:221`, `:261`, `:581`. Module and oracle agree on every
+case.
+
+### Modules
+
+| File | Change | Purpose |
+|---|---|---|
+| `src/energy_optimization/interruptible/model.py` | change | `Load.__post_init__` bound 0..2; `Load` docstring reworded |
+| `tests/test_interruptible_model.py` | change | the two rebound tests: accept/refuse sets, rename, message check |
+| `tests/test_interruptible_schedule.py` | change | `cases()` draws 1.5 and 2.0; new r > 1 tests (AC4-AC8, AC10) |
+
+No other file under `src/` changes (`scheduler.py`, `result.py`, `__init__.py`, the
+showcases at `model.py:190` and `scheduler.py:612` stay as they are).
+
+### Signatures
+
+No public signature is added or changed. Binding as it stands, with the new contract:
+
+- `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float | None = None)`
+  — frozen dataclass. `rebound` in [0, 2], an int or float, stored as `float`.
+  Raises `ConfigError` (field `"limits"`, `"rebound"`, `"min_saving_percent"`, `"power_kw"`,
+  checked in that order, unchanged). For `rebound`: a bool, `None`, a non-number, NaN or inf
+  is refused by `check_number` with its existing message; a finite number outside [0, 2] with
+  `"must be within 0..2, got {rebound}"` where `{rebound}` is the float from `check_number`
+  (so `str(err) == "rebound: must be within 0..2, got 3.0"` for 3).
+
+For `/finish`: STRUCTURE.md's `Load` row changes "`rebound` in [0, 1]" to "`rebound` in [0, 2]".
+
+### Implementation guide
+
+1. `model.py` `Load.__post_init__`: change `if not 0 <= rebound <= 1:` to
+   `if not 0 <= rebound <= 2:` and the message to `f"must be within 0..2, got {rebound}"`.
+   Bound stays an inline literal; nothing else in the method moves. Verify:
+   `python -c "from energy_optimization.interruptible import *; print(Load(Limits(1,1,1), 2).rebound)"`
+   prints `2.0`; `Load(Limits(1,1,1), 3)` raises `rebound: must be within 0..2, got 3.0`.
+2. `model.py` `Load` docstring, the `rebound:` entry: replace "The share, in [0, 1], ..." with
+   wording to this effect: "The energy used again in the on-quarters right after an off
+   period, as a multiple of the energy not used while off, in [0, 2]: 0 is a true saving,
+   1 everything coming back, above 1 more coming back than was saved." No "share", no
+   "[0, 1]". Verify: `ruff check .`, `ruff format --check .`, `mypy` clean;
+   `python -m energy_optimization.interruptible.model` runs.
+3. `tests/test_interruptible_model.py`:
+   - `test_load_accepts_rebound_boundaries_as_floats`: parametrize
+     `[0, 0.0, 0.5, 1, 1.0, 1.0000001, 1.5, 2, 2.0]`; body unchanged.
+   - Rename `test_load_rejects_rebound_outside_zero_to_one` to
+     `test_load_rejects_rebound_outside_zero_to_two`; parametrize
+     `[-1e-12, -1, 2.0000001, 3, math.nan, math.inf, True, None, "0.5"]`; body unchanged.
+   - New `test_load_rebound_out_of_range_message_names_the_bound`, parametrized
+     `(-1, "-1.0"), (-1e-12, "-1e-12"), (2.0000001, "2.0000001"), (3, "3.0")`: asserts
+     `str(error.value) == f"rebound: must be within 0..2, got {text}"`.
+   Record in the Changes section: 1.0000001 and 2 moved from refused to accepted, deliberately
+   (BRIEF Decisions; python.md "never weaken a test" does not apply to a spec change).
+4. `tests/test_interruptible_schedule.py` `cases()`: rebound
+   `st.sampled_from([0.0, 0.25, 0.5, 1.0, 1.5, 2.0])` (dyadic only). Nothing else in
+   `cases()`, the oracle (`keeps_limits`, `plan_cost`, `best_plan`) or the `@settings` of
+   T1/T2/T11 changes. Verify: `pytest tests/test_interruptible_schedule.py -k "t1_ or t2_ or t11_every"`.
+5. `tests/test_interruptible_schedule.py`: add the r > 1 tests below in a new section
+   `# --- rebound above one -----...` placed before the T13 section, names `test_r2_...`, using
+   the existing helpers `run`, `shape`, `lim`, `hist`, `best_plan`. Do not edit any existing
+   test (the r = 1 `test_t3_flat_negative_price_with_full_rebound_stays_on` stays).
+6. Add `test_t13_a_192_quarter_horizon_at_rebound_two_solves_within_ten_seconds`, seeds 1-5,
+   the same body as the existing T13 test with rebound `2.0` (existing test untouched).
+7. Run `ruff check .`, `ruff format --check .`, `mypy`, `pytest tests/test_interruptible_model.py tests/test_interruptible_schedule.py`,
+   then the full `pytest`.
+
+### Test intents
+
+`Load` (model):
+- AC1: every value in `0, 0.0, 0.5, 1, 1.0, 1.0000001, 1.5, 2, 2.0` accepted, equal, stored as `float`.
+- AC2: every value in `-1e-12, -1, 2.0000001, 3, nan, inf, True, None, "0.5"` refused naming
+  `rebound`; the exact message for out-of-range numbers.
+
+`schedule` (scheduler), each new test also asserting `plan == best_plan(...)` where marked:
+- AC4 `test_r2_flat_positive_prices_stay_on` parametrized rebound `1.5, 2.0`:
+  `[2.0] * 8`, `lim(4, 8, 8, 1, 1)`, no history → shape `"++++++++"`, `NO_SAVING`,
+  `saving_percent == 0.0`, state ON.
+- AC5 `test_r2_flat_negative_prices_plan_off_periods_like_the_oracle`: `[-2.0] * 8`,
+  `lim(4, 8, 8, 1, 1)`, r = 2 → shape `"----+--+"`, `PLANNED_OFF`, `saving_percent == approx(75.0)`,
+  plan equals oracle. (Replaces BRIEF F2's "flat negative stays on", answer (a).)
+- AC6 `test_r2_price_drop_used_only_above_twice_the_rebound_price`, `lim(1, 1, 1, 0, 1)`:
+  `[5.0, 2.0]` at r = 2 → `"-+"`, `PLANNED_OFF`, `saving_percent == approx(100 / 7)`
+  (saving 5 − 2·2 = 1 of 7); `[3.0, 2.0]` at r = 2 → `"++"`, `NO_SAVING`, 0.0 (saving
+  3 − 4 = −1); `[3.0, 2.0]` at r = 1 → `"-+"`, `approx(20.0)`. Each equal to the oracle.
+- AC7 `test_r2_negative_tail_matches_the_oracle`: `[2.0, -1.5, -1.0, -1.0, 2.0]`,
+  `lim(1, 2, 4, 0, 1)`: r = 1 → `"-++++"`, r = 2 → `"-+-++"` (off at 2 saves
+  −1 − 2·(−1) = 1 only at r > 1), both equal to the oracle; and the minimal
+  `[-1.5, -1.0]`, `lim(1, 1, 1, 0, 1)`: r = 0 and 1 → `"++"` `NO_SAVING`, r = 2 → `"-+"`
+  `PLANNED_OFF`, `saving_percent == approx(20.0)` (span −2.5, cost −3).
+- AC8 `test_r2_forced_continuation_costs_more_than_always_on`: `[1.0] * 6`,
+  `lim(4, 4, 4, 0, 4)`, history `"-"`, r = 2, `power=4.0` (scale 1) → shape `"---+++"`,
+  `MIN_OFF_RUN`, `always_on_cost == approx(8.0)` (q0 1·(1+2·1) + 5), `planned_cost == approx(11.0)`
+  (q3 1·(1+2·4) + 2), `saving == approx(-3.0)`, `saving_percent == approx(-37.5)`; the same at
+  r = 1 gives 7.0 / 7.0 / 0.0 / 0.0 as a contrast.
+- AC9: T1, T2 and the T11 property draw 1.5 and 2.0 through `cases()` and pass with the oracle
+  unchanged.
+- AC10: the new T13 test at r = 2, five seeds, each `< 10.0` s, 192 quarters, last 4 on,
+  window budget kept.
+- AC11: full suite, ruff, ruff format, mypy green; no existing test edited except the two in step 3.
+- AC3: checked by reading the docstring and `git diff --stat` against `feat/rebound-above-one`
+  (only `interruptible/model.py` under `src/`); no test needed.
+
+### Criteria map
+
+| AC | Steps | Tests / checks |
+|---|---|---|
+| AC1 | 1, 3 | `test_load_accepts_rebound_boundaries_as_floats` |
+| AC2 | 1, 3 | `test_load_rejects_rebound_outside_zero_to_two`, `test_load_rebound_out_of_range_message_names_the_bound` |
+| AC3 | 2 | docstring read; `git diff --stat` touches only `interruptible/model.py` under `src/` |
+| AC4 | 1, 5 | `test_r2_flat_positive_prices_stay_on` |
+| AC5 | 1, 5 | `test_r2_flat_negative_prices_plan_off_periods_like_the_oracle` |
+| AC6 | 1, 5 | `test_r2_price_drop_used_only_above_twice_the_rebound_price` |
+| AC7 | 1, 5 | `test_r2_negative_tail_matches_the_oracle` |
+| AC8 | 1, 5 | `test_r2_forced_continuation_costs_more_than_always_on` |
+| AC9 | 1, 4 | T1, T2, T11 properties over the widened `cases()` |
+| AC10 | 1, 6 | `test_t13_a_192_quarter_horizon_at_rebound_two_solves_within_ten_seconds` |
+| AC11 | 7 | full `pytest`, `ruff check .`, `ruff format --check .`, `mypy` |

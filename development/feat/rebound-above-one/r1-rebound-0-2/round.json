@@ -4,7 +4,7 @@
   "name": "Rebound 0..2",
   "branch": "feat/rebound-above-one--r1",
   "status": "running",
-  "step": 2,
+  "step": 3,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "concept written: rebound 0..2 check and docstring, 11 ACs incl. r=2 scheduler cases per answer (a)"
+  "note": "plan written: model.py bound 0..2 + docstring, model tests, cases() draws 1.5/2.0, r=2 scheduler tests with oracle-checked figures, T13 at r=2"
 }
