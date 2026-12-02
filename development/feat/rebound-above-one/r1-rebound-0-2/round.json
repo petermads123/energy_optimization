@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "model.py: rebound bound 0..2 and docstring; tests left to step 6"
+  "note": "verify: ruff and mypy clean, one review unit (Load rebound bound)"
 }

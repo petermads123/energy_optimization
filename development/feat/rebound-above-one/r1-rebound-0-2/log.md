@@ -239,3 +239,8 @@ deliberate spec change (BRIEF Decisions).
   `Load.__post_init__(self) -> None` now accepts `rebound` in [0, 2] (was [0, 1]).
 
 No deviation from the plan.
+
+## 4. Verify
+Scope mode. `ruff format`, `ruff check --fix`, `ruff format --check` and `mypy` were already clean; nothing to fix.
+Review units (changed public code):
+1. `Load` in `src/energy_optimization/interruptible/model.py`: rebound bound 0..2 and its docstring.
