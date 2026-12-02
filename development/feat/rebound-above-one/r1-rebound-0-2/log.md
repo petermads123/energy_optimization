@@ -219,3 +219,23 @@ For `/finish`: STRUCTURE.md's `Load` row changes "`rebound` in [0, 1]" to "`rebo
 | AC9 | 1, 4 | T1, T2, T11 properties over the widened `cases()` |
 | AC10 | 1, 6 | `test_t13_a_192_quarter_horizon_at_rebound_two_solves_within_ten_seconds` |
 | AC11 | 7 | full `pytest`, `ruff check .`, `ruff format --check .`, `mypy` |
+
+## 3. Implement
+
+Produced: `Load.__post_init__` bound changed to `0 <= rebound <= 2` with message
+`must be within 0..2, got {rebound}`; `Load` docstring `rebound:` entry reworded (range [0, 2],
+meaning of 0, 1 and above 1). Verified: `Load(Limits(1,1,1), 2).rebound` is `2.0`; rebound 3
+raises `rebound: must be within 0..2, got 3.0`; `model.main()` runs; ruff, ruff format, mypy clean.
+
+Tests (plan steps 3-6 of the implementation guide) are not written here: step 6 writes them.
+Until then the two old rebound tests in `tests/test_interruptible_model.py` (accept set, and the
+reject set containing 1.0000001 and 2) fail by design: that move from refused to accepted is the
+deliberate spec change (BRIEF Decisions).
+
+### Changes
+
+- `src/energy_optimization/interruptible/model.py`: `Load(limits: Limits, rebound: float,
+  min_saving_percent: float = 0.0, power_kw: float | None = None)` unchanged signature;
+  `Load.__post_init__(self) -> None` now accepts `rebound` in [0, 2] (was [0, 1]).
+
+No deviation from the plan.
