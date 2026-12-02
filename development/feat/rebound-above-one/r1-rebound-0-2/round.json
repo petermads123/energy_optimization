@@ -4,7 +4,7 @@
   "name": "Rebound 0..2",
   "branch": "feat/rebound-above-one--r1",
   "status": "running",
-  "step": 1,
+  "step": 2,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "answer recorded: (a), resuming step 1"
+  "note": "concept written: rebound 0..2 check and docstring, 11 ACs incl. r=2 scheduler cases per answer (a)"
 }
