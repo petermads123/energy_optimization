@@ -246,3 +246,9 @@ Review units (changed public code):
 1. `Load` in `src/energy_optimization/interruptible/model.py`: rebound bound 0..2 and its docstring.
 
 Apply mode. Reviewer findings: none, so no decisions to record. ruff check, ruff format --check and mypy clean; `python -m energy_optimization.interruptible.model` still runs.
+
+## 5. Test design
+Cases (deduplicated across the four lenses):
+- Load: accepted set 0, 0.0, 0.5, 1, 1.0, 1.0000001, 1.5, 2, 2.0 stored as float; refused -1e-12, -1, 2.0000001, 3, nan, inf, -inf, True, False, None, strings, list, bytes, np.float64(2.5) naming `rebound`; exact messages (`got 3.0`, `got -1e-12`, `got 2.0000001`); non-numbers not given the range message; check order (limits, rebound, min_saving_percent, power_kw); frozen; ConfigError exported and a ValueError.
+- schedule at r = 1.5 and 2: flat positive stays on; flat negative equals the oracle (answer (a)); price-drop break-even; negative tail; forced continuation figures; money consistency; min_saving_percent threshold 14 / 15; end-of-horizon N; history breaking limits; zero always-on cost; no prices; force_on; naive now; purity and solver options; solver retry/failure; public-API end to end; T13 at r = 2; hypothesis T1/T2/T11 with rebound drawn up to 2.0 plus a result-contract property.
+- Showcases and ev/common isolation (low).

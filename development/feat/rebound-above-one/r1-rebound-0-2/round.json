@@ -4,7 +4,7 @@
   "name": "Rebound 0..2",
   "branch": "feat/rebound-above-one--r1",
   "status": "running",
-  "step": 5,
+  "step": 6,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "verify: ruff and mypy clean, no findings, model main() runs"
+  "note": "writing tests"
 }
