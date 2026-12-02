@@ -4,7 +4,7 @@
   "name": "Rebound 0..2",
   "branch": "feat/rebound-above-one--r1",
   "status": "running",
-  "step": 7,
+  "step": 8,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "tests written: model rebound 0..2 and schedule at r up to 2; 303 pass"
+  "note": "step 7 passed: 381 tests (4 of 18 files), ruff, format, mypy clean"
 }

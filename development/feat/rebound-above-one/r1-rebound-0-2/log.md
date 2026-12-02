@@ -258,3 +258,6 @@ Cases (deduplicated across the four lenses):
 - `tests/test_interruptible_schedule.py`: `cases()` draws rebound from 0, 0.25, 0.5, 1, 1.5, 2 (T1, T2, T11 now cover it); new `test_r2_*` tests (flat positive/negative, price-drop break-even, negative tail, forced continuation figures, min-saving threshold, end of horizon, history over limits, no prices, force_on, naive now, purity, solver options and retry, result-contract property) and a T13 test at r = 2.
 - Dropped as duplicates: separate "no leak into ev" showcase checks beyond the one isolation test; the showcase test already exists and is unchanged.
 - Run once (venv): 303 passed in the two files; ruff, ruff format, mypy clean. No failures to report.
+
+## 7. Run tests
+- 2026-12-02: selected 4 of 18: tests/test_common.py (imports energy_optimization.interruptible.model), tests/test_interruptible_model.py (changed), tests/test_interruptible_result.py (imports energy_optimization.interruptible.model), tests/test_interruptible_schedule.py (changed). 381 passed; ruff check, ruff format --check, mypy clean.
