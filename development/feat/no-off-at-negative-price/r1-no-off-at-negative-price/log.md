@@ -249,3 +249,13 @@ Done as planned, no deviations.
 - `energy_optimization.interruptible.scheduler.schedule(snapshot: LoadSnapshot) -> LoadSchedule`: signature unchanged; honours the option; docstring updated.
 - `energy_optimization.interruptible.scheduler.main() -> None`: third showcase case.
 - Private: `_run_arcs(snapshot, facts, prefix, negative: list[int], guard, horizon) -> list[_Arc]` gained `negative`.
+
+## 4. Verify
+
+Scope mode. `ruff format`, `ruff check --fix` clean; `mypy` had one error (`tests/test_interruptible_model.py:272`, `Load(**dict[str, float])` against the new bool field), fixed by passing the two fields explicitly. All three tools now clean.
+
+Review units:
+1. `Load` and its validation (`model.py`: `allow_off_at_negative_price`, `Load.__post_init__`)
+2. Off-arc filtering (`scheduler.py`: `_arcs`, `_run_arcs`, negative prefix count)
+3. `schedule` behaviour and docstring (forced-continuation exception)
+4. `scheduler.main` third showcase case

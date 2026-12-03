@@ -269,7 +269,12 @@ def test_load_valid_rebound_two_still_reports_later_fields(
     kwargs: dict[str, float], field: str
 ) -> None:
     with pytest.raises(ConfigError) as error:
-        Load(lim(1, 1, 1), 2, **kwargs)
+        Load(
+            lim(1, 1, 1),
+            2,
+            min_saving_percent=kwargs.get("min_saving_percent", 0.0),
+            power_kw=kwargs.get("power_kw"),
+        )
     assert field_of(error) == field
 
 

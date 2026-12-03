@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "Implemented Load option and arc filters; showcases run; test typing at model test:272 and pinned field list need step 6"
+  "note": "ruff, format, mypy clean; fixed Load(**kwargs) typing in model test; 4 review units"
 }
