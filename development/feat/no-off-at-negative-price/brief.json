@@ -13,7 +13,7 @@
       "name": "No off at negative price",
       "slug": "no-off-at-negative-price",
       "branch": "feat/no-off-at-negative-price--r1",
-      "status": "planned",
+      "status": "running",
       "summary": "Load.allow_off_at_negative_price; arc filters in the scheduler; oracle and tests"
     }
   ],
