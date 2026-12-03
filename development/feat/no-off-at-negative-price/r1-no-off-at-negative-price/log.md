@@ -263,3 +263,12 @@ Review units:
 ## 4. Verify (apply)
 
 - Finding (minor, scheduler `main()` third case showed identical plans): fixed. The case is now a flat -2.0 price at rebound 2.0, printed with the option True and False; the plans differ (off allowed plans offs, restricted stays all on). ruff, format and mypy clean; `main()` runs.
+
+## 5. Test design
+
+Cases (deduplicated across the four lenses):
+- Model: default True, positional False, keyword True stored as bool; pinned field list; non-bool refusals (1, 0, None, "yes", 1.0, "", [], np.True_) naming the field; check order (rebound, power_kw, min_saving_percent first); frozen; public re-export.
+- Schedule, option False: single negative quarter in a cheap stretch; flat negative at rebound 2 (lengths 1, 4, 16, and via the public import); tiny negatives (-1e-12, -5e-324); 0.0 and -0.0 equal under both settings; forced continuation (history "+-", prices [-1,1,-1,-50,1]; [-5,-5,3,3]; run equal to and longer than min_off_run); guards (force_on, MAX_OFF_RUN, WINDOW_BUDGET) equal to True; horizon edges; all-negative with tight limits and with a forced run; negative tail after an off arc; run-extension edge; min_saving_percent; figures (always-on baseline unconstrained, saving 0 when all ON); omitted vs explicit True; purity.
+- Hypothesis T1/T2 with the option drawn and the oracle applying the rule incl. forced continuation; T13 timing with the option False.
+- Showcases of scheduler and model.
+Dropped as duplicates: the repeated "purity" and "default vs True" variants are folded into one test each.
