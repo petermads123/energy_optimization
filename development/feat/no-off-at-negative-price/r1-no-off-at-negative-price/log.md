@@ -259,3 +259,7 @@ Review units:
 2. Off-arc filtering (`scheduler.py`: `_arcs`, `_run_arcs`, negative prefix count)
 3. `schedule` behaviour and docstring (forced-continuation exception)
 4. `scheduler.main` third showcase case
+
+## 4. Verify (apply)
+
+- Finding (minor, scheduler `main()` third case showed identical plans): fixed. The case is now a flat -2.0 price at rebound 2.0, printed with the option True and False; the plans differ (off allowed plans offs, restricted stays all on). ruff, format and mypy clean; `main()` runs.

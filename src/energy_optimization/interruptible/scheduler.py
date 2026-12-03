@@ -664,32 +664,37 @@ def main() -> None:
 
     print(f"forced: {result.state} ({result.reason.code})")
 
-    # A negative quarter inside the cheap stretch: with the option off it stays on.
+    # A flat negative price with a strong rebound: switching off looks like a saving,
+    # but the option keeps the load on while the price is below zero.
     negative_price = -2.0
-    negative_at = 8
-    allow_off_at_negative_price = False
+    strong_rebound = 2.0
     negative_prices = PriceSeries(
         intervals=tuple(
             PriceInterval(
                 start=now + timedelta(minutes=15 * t),
                 end=now + timedelta(minutes=15 * (t + 1)),
-                price=negative_price if t == negative_at else cheap,
+                price=negative_price,
             )
             for t in range(quarters_ahead)
         ),
         updated_at=now,
     )
-    load = Load(
-        limits=limits,
-        rebound=rebound,
-        power_kw=power_kw,
-        allow_off_at_negative_price=allow_off_at_negative_price,
-    )
-    snapshot = LoadSnapshot(now=now, load=load, prices=negative_prices)
-    result = schedule(snapshot)
+    for allow_off_at_negative_price in (True, False):
+        load = Load(
+            limits=limits,
+            rebound=strong_rebound,
+            power_kw=power_kw,
+            allow_off_at_negative_price=allow_off_at_negative_price,
+        )
+        snapshot = LoadSnapshot(now=now, load=load, prices=negative_prices)
 
-    plan = "".join("#" if q.state is LoadState.ON else "." for q in result.plan)
-    print(f"no off at negative price: {plan}  ({result.reason.code})")
+        result = schedule(snapshot)
+
+        plan = "".join("#" if q.state is LoadState.ON else "." for q in result.plan)
+        print(
+            f"negative prices, off allowed {allow_off_at_negative_price}: "
+            f"{plan}  ({result.reason.code})"
+        )
 
 
 if __name__ == "__main__":
