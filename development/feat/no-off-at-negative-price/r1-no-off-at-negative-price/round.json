@@ -4,7 +4,7 @@
   "name": "No off at negative price",
   "branch": "feat/no-off-at-negative-price--r1",
   "status": "running",
-  "step": 1,
+  "step": 2,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "starting"
+  "note": "Concept written: Load.allow_off_at_negative_price, arc filters, AC1-AC9"
 }
