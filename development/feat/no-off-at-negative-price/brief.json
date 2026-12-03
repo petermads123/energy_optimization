@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "feature": "no-off-at-negative-price",
+  "title": "No off at negative price",
+  "branch": "feat/no-off-at-negative-price",
+  "bump": "minor",
+  "status": "concept",
+  "summary": "Load option: an interruptible load is never planned off in a quarter with a negative price",
+  "current_round": 0,
+  "rounds": [],
+  "pr": "",
+  "kind": "feature"
+}
