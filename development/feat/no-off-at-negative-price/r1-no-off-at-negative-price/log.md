@@ -88,3 +88,149 @@ run already in progress; with the default every plan is exactly 0.3.0's.
   performance (T13 192-quarter timing) intact.
 - Positional callers (`tests/test_interruptible_schedule.py` `snap()`) keep working only if
   the field is last with a default.
+
+## 2. Plan
+
+### Modules
+
+| File | Change | Purpose |
+|---|---|---|
+| `src/energy_optimization/interruptible/model.py` | change | `Load.allow_off_at_negative_price`, its `check_bool`, the `Attributes:` entry |
+| `src/energy_optimization/interruptible/scheduler.py` | change | negative-quarter prefix count; filter off arcs in `_arcs` and run extensions in `_run_arcs`; module and `schedule` docstrings; a third `main()` case |
+| `tests/test_interruptible_model.py` | change | field, default, positional use, refusals, check order; the pinned field list gains the name |
+| `tests/test_interruptible_schedule.py` | change | oracle rule, `Case`/`cases()` and `snap()` carry the option, T1 extra assertion, hand-checked cases, showcase line |
+
+No other module changes: `result.py`, `__init__.py` (re-exports `Load` already), `common`, `ev` stay as they are.
+
+### Signatures
+
+Public (binding; what STRUCTURE.md will list):
+
+```python
+@dataclass(frozen=True)
+class Load:
+    limits: Limits
+    rebound: float
+    min_saving_percent: float = 0.0
+    power_kw: float | None = None
+    allow_off_at_negative_price: bool = True
+    # __post_init__(self) -> None
+    # Raises ConfigError("allow_off_at_negative_price", ...) for a non-bool,
+    # checked last, after every existing check (so an earlier bad field is named first).
+```
+
+STRUCTURE.md row becomes: `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float | None = None, allow_off_at_negative_price: bool = True)` — "`False`: never planned off in a quarter priced below 0, except the forced minimum of an off run in progress".
+
+```python
+def schedule(snapshot: LoadSnapshot) -> LoadSchedule
+```
+Unchanged signature, return type and `Raises:` (`SolverError` as today). Docstring gains: with
+`snapshot.load.allow_off_at_negative_price` False no off period covers a quarter with
+`price < 0`, except the forced continuation `[0, max(0, min_off_run - run))` of an off run in
+progress, which is never extended into a negative quarter beyond that minimum.
+
+`def main() -> None` (scheduler) — unchanged signature, third case added.
+
+Private (implementer's freedom within this shape):
+
+- `_arcs(snapshot, facts, prices, guard, tol) -> list[_Arc]` — unchanged signature; builds
+  `negative: list[int]` (prefix count, `negative[t+1] = negative[t] + (prices[t] < 0)`).
+- `_run_arcs(snapshot: LoadSnapshot, facts: _Facts, prefix: list[float], negative: list[int], guard: ReasonCode | None, horizon: int) -> list[_Arc]` — gains `negative`.
+
+### Implementation guide
+
+1. `model.py`: add `allow_off_at_negative_price: bool = True` as the last field of `Load`;
+   document it under `Attributes:` (False: never planned off in a quarter priced below 0;
+   0 and -0.0 are not negative; an off run in progress still runs to its minimum). At the end
+   of `__post_init__` (after the `power_kw` block) add
+   `check_bool("allow_off_at_negative_price", self.allow_off_at_negative_price)` (already
+   imported). Verify: `python -m energy_optimization.interruptible.model` runs; the model
+   tests pass except the pinned list.
+2. `scheduler.py` `_arcs`: after `prefix`, build `negative = [0]` and append
+   `negative[-1] + (1 if price < 0 else 0)` per price (strict `<`, so -0.0 and 0 count as not
+   negative). Let `blocked = not load.allow_off_at_negative_price`. In the length loop, after
+   the existing `end + tail > horizon` break, add
+   `if blocked and negative[end] > negative[start]: break` (a longer run from the same start
+   holds the same quarter). The tail `[end, end + tail)` is not checked. Pass `negative` to
+   `_run_arcs`.
+3. `scheduler.py` `_run_arcs`: take `negative`; leave the `extras = [0]` branch and
+   `shortest` untouched; in the comprehension of longer extras add the condition
+   `not blocked or negative[extra] == negative[shortest]` (off quarters `[shortest, extra)`
+   inside the horizon; `extra + tail <= horizon` keeps the index valid). Never filter
+   `shortest`. Do not touch `_run_arc`, `_past_horizon`, `_figures`, `_guard`, `_windows`,
+   `_Program`, the reason choice.
+4. Docstrings: module docstring one sentence (the option removes off arcs and run
+   extensions covering a negative quarter); `schedule` docstring as in Signatures.
+5. `scheduler.main()`: third case in showcase form after the forced case — named variables
+   for a short price list containing a negative quarter where the default would plan off
+   (e.g. a cheap stretch with one negative quarter, or a flat negative price at rebound 2),
+   `allow_off_at_negative_price = False`, a new `Load`/`LoadSnapshot`, `result = schedule(...)`,
+   then a labelled print, e.g.
+   `print(f"no off at negative price: {plan}  ({result.reason.code})")`. Keep the existing
+   two prints' text unchanged. Verify: `python -m energy_optimization.interruptible.scheduler`.
+6. Run `ruff check .`, `ruff format --check .`, `mypy`, and
+   `pytest tests/test_interruptible_model.py tests/test_interruptible_schedule.py`; only the
+   pinned field list may fail before tests are written (step 6 of the round updates it).
+
+### Test intents
+
+`tests/test_interruptible_model.py`, `Load`:
+- Default is `True` with two positional args; `Load(limits, 1.0, 0.0, None, False)` stores
+  `False`; keyword `True`/`False` stored as given (AC1).
+- The pinned field list at about line 288 becomes
+  `["limits", "rebound", "min_saving_percent", "power_kw", "allow_off_at_negative_price"]`,
+  with the default `True` asserted (AC1, AC6).
+- Parametrized `[1, 0, None, "yes"]` (plus `1.0` and `np.bool_` are optional extras) raise
+  `ConfigError` with `field == "allow_off_at_negative_price"` (AC2).
+- `rebound=3` with a bad option names `rebound`; a bad `power_kw` with a bad option names
+  `power_kw` (AC2, check order).
+- Frozen: assignment raises `FrozenInstanceError` (existing pattern).
+
+`tests/test_interruptible_schedule.py`:
+- Helpers: `snap()` and `run()` gain keyword `allow_negative_off: bool = True` passed as
+  `allow_off_at_negative_price` to `Load`; existing positional calls unchanged (AC6).
+- Oracle: `keeps_limits` gains keyword-only `allow_negative_off: bool = True`. When False,
+  an off quarter `t` with `prices[t] < 0` is refused unless `trailing_off(past) > 0`,
+  `t < max(0, limits.min_off_run - run_now)` and `all(plan[: t + 1])` (the forced
+  continuation). `best_plan` gains the same parameter (keyword with default `True`) and
+  passes it to both `keeps_limits` calls (strict and lenient) (AC7).
+- `Case` gains `allow_negative_off: bool`; `cases()` draws `st.booleans()`; `solve_case`
+  passes it. T1 passes it to `keeps_limits` and asserts directly: when False, every plan
+  quarter with `state is OFF and price < 0` lies inside the forced continuation (run in
+  progress, index `< shortest`, all earlier quarters off). T2 passes it to `best_plan`.
+  The T11 and high-rebound properties that reuse `cases()` pass it through to `run` and the
+  oracle so they stay consistent. Keep the existing `max_examples` (AC7, AC6).
+- Hand-checked (AC3): a cheap stretch with a single negative quarter where the default plans
+  that quarter OFF (assert that first) gives no OFF at a negative price with False, that
+  quarter ON; a flat negative price at `rebound=2` (default plans off, cf.
+  `test_r2_flat_negative_prices_plan_off_periods_like_the_oracle`) gives all ON with False,
+  reason `PLANNED_ON` or `NO_SAVING`; also every plan equals `best_plan(..., allow_negative_off=False)`.
+- Forced continuation (AC4): history ending in an off run shorter than `min_off_run`
+  (e.g. `lim(4, 4, 4, 1, 3)`, history `"+-"`, shortest 2) with a negative price inside
+  `[0, 2)` and a price shape where the default extends the run into a negative quarter at
+  index ≥ 2 (e.g. high rebound with a very negative quarter right after it, such as
+  `[-1, 1, -1, -50, 1]` at `rebound=1`; the test writer confirms the default extends it):
+  with False the first two quarters are OFF, the reason is `MIN_OFF_RUN`, and no OFF quarter
+  from index 2 on has a negative price; the default's plan is asserted to differ.
+- Zero (AC5): a case whose default plan has off quarters priced `0.0`, and the same with
+  `-0.0`, gives an equal `LoadSchedule` with False and with True.
+- Default unchanged (AC6): a negative-price case gives an equal `LoadSchedule` for the option
+  omitted and explicit `True`; the existing suite passes untouched.
+- Showcase (AC8): `test_showcase_runs` additionally asserts the third case's label is
+  printed; the existing assertions stay.
+- Purity/determinism: a repeated call with False returns an equal result and leaves the
+  snapshot unchanged (cheap extension of the T9 pattern).
+
+### Criteria map
+
+| AC | Steps | Tests |
+|---|---|---|
+| AC1 | 1 | model: default, positional, pinned field list |
+| AC2 | 1 | model: parametrized refusals, check order |
+| AC3 | 2, 3 | schedule: cheap stretch with one negative quarter, flat negative at rebound 2; T1 direct assertion |
+| AC4 | 3 | schedule: forced continuation through a negative quarter, no extension into one; oracle T2 on run-in-progress cases |
+| AC5 | 2 (strict `<`) | schedule: 0 and -0.0 plan alike under both settings |
+| AC6 | 1 (last field, default), 2-3 (filter only when False) | whole existing suite; omitted vs explicit True; pinned list the only edit |
+| AC7 | 2, 3 | T1 and T2 with `cases()` drawing the option; oracle rule |
+| AC8 | 1, 5 | `test_showcase_runs` (scheduler) and the model showcase test |
+| AC9 | 6 | ruff, format, mypy, selected tests (step 7) |

@@ -4,7 +4,7 @@
   "name": "No off at negative price",
   "branch": "feat/no-off-at-negative-price--r1",
   "status": "running",
-  "step": 2,
+  "step": 3,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "Concept written: Load.allow_off_at_negative_price, arc filters, AC1-AC9"
+  "note": "Plan written: Load field, arc filters via negative prefix count, oracle and tests mapped to AC1-AC9"
 }
