@@ -5,7 +5,8 @@ Nodes are the quarter boundaries 0..T of the priced horizon. A plan is a path fr
 `a -> b + K` (K = max(N, 1)) is off in `[a, b)` followed by the K on-quarters that carry
 its rebound. The maximum off run, the minimum off run, the minimum on time after an off
 period and the end-of-horizon rule are built into which arcs exist; the minimum saving
-filters arcs; the sliding windows are the only rows that couple arcs, so they are linear
+filters arcs; with `allow_off_at_negative_price` False no off arc or run extension
+covers a quarter priced below 0; the sliding windows are the only rows that couple arcs, so they are linear
 rows over the off quarters. The program is solved by HiGHS through
 `scipy.optimize.milp` in two levels: the cost, then the number of off quarters (earlier
 quarters first) with the cost held.
@@ -179,6 +180,10 @@ def _arcs(
     prefix = [0.0]
     for price in prices:
         prefix.append(prefix[-1] + price)
+    negative = [0]
+    for price in prices:
+        negative.append(negative[-1] + (1 if price < 0 else 0))
+    blocked = not load.allow_off_at_negative_price
     arcs: list[_Arc] = []
     run = facts.run
     if run == 0:
@@ -201,13 +206,15 @@ def _arcs(
             end = start + length
             if end + tail > horizon:
                 break
+            if blocked and negative[end] > negative[start]:
+                break
             span = prefix[end + tail] - prefix[start]
             cost = (prefix[end + tail] - prefix[end]) * (1 + factor_unit * length)
             saving = span - cost
             if saving > tol and saving >= threshold * abs(span):
                 arcs.append(_Arc(_OFF, start, end + tail, cost, start, end))
     if run > 0:
-        arcs.extend(_run_arcs(snapshot, facts, prefix, guard, horizon))
+        arcs.extend(_run_arcs(snapshot, facts, prefix, negative, guard, horizon))
     return arcs
 
 
@@ -226,6 +233,7 @@ def _run_arcs(
     snapshot: LoadSnapshot,
     facts: _Facts,
     prefix: list[float],
+    negative: list[int],
     guard: ReasonCode | None,
     horizon: int,
 ) -> list[_Arc]:
@@ -246,6 +254,10 @@ def _run_arcs(
             extra
             for extra in range(shortest + 1, longest + 1)
             if extra + tail <= horizon
+            and (
+                load.allow_off_at_negative_price
+                or negative[extra] == negative[shortest]
+            )
         ]
     return [_run_arc(load, facts.run, extra, prefix, horizon) for extra in extras]
 
@@ -471,6 +483,11 @@ def schedule(snapshot: LoadSnapshot) -> LoadSchedule:
         The decision for the current quarter, the plan for the whole horizon, its
         saving against always-on and why the current quarter is what it is.
 
+    With `load.allow_off_at_negative_price` False no off period covers a quarter
+    priced below 0, except the forced continuation `[0, max(0, min_off_run - run))`
+    of an off run in progress, which is never extended into a negative quarter
+    beyond that minimum.
+
     Raises:
         SolverError: If a solve has no point (or status 2) after its one retry with
             presolve off, or at once on a status other than 0, 1 or a node-budget 4
@@ -646,6 +663,38 @@ def main() -> None:
     result = schedule(snapshot)
 
     print(f"forced: {result.state} ({result.reason.code})")
+
+    # A flat negative price with a strong rebound: switching off looks like a saving,
+    # but the option keeps the load on while the price is below zero.
+    negative_price = -2.0
+    strong_rebound = 2.0
+    negative_prices = PriceSeries(
+        intervals=tuple(
+            PriceInterval(
+                start=now + timedelta(minutes=15 * t),
+                end=now + timedelta(minutes=15 * (t + 1)),
+                price=negative_price,
+            )
+            for t in range(quarters_ahead)
+        ),
+        updated_at=now,
+    )
+    for allow_off_at_negative_price in (True, False):
+        load = Load(
+            limits=limits,
+            rebound=strong_rebound,
+            power_kw=power_kw,
+            allow_off_at_negative_price=allow_off_at_negative_price,
+        )
+        snapshot = LoadSnapshot(now=now, load=load, prices=negative_prices)
+
+        result = schedule(snapshot)
+
+        plan = "".join("#" if q.state is LoadState.ON else "." for q in result.plan)
+        print(
+            f"negative prices, off allowed {allow_off_at_negative_price}: "
+            f"{plan}  ({result.reason.code})"
+        )
 
 
 if __name__ == "__main__":

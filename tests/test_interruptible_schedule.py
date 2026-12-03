@@ -80,11 +80,18 @@ def snap(
     power: float | None = None,
     force_on: bool = False,
     now: datetime = T0,
+    allow_negative_off: bool = True,
 ) -> LoadSnapshot:
     states = hist(history) if isinstance(history, str) else tuple(history)
     return LoadSnapshot(
         now=now,
-        load=Load(limits, rebound, percent, power),
+        load=Load(
+            limits,
+            rebound,
+            percent,
+            power,
+            allow_off_at_negative_price=allow_negative_off,
+        ),
         prices=series(prices),
         history=states,
         force_on=force_on,
@@ -146,6 +153,7 @@ def keeps_limits(
     force_on: bool,
     *,
     strict: bool,
+    allow_negative_off: bool = True,
 ) -> bool:
     """Whether a plan (True is off) breaks nothing; `strict` also demands M for a run."""
     horizon = len(plan)
@@ -155,6 +163,13 @@ def keeps_limits(
     run_now = trailing_off(past)
     if force_on and plan[0]:
         return False
+    if not allow_negative_off:
+        # Only the forced continuation of a run in progress may be off at a negative
+        # price: indices below the run's shortest remainder, every earlier one off too.
+        forced_until = max(0, limits.min_off_run - run_now) if run_now else 0
+        for t, off in enumerate(plan):
+            if off and prices[t] < 0 and not (t < forced_until and all(plan[: t + 1])):
+                return False
     if strict and 0 < run_now < limits.min_off_run:
         forced = min(limits.min_off_run - run_now, horizon)
         if not all(plan[:forced]):
@@ -226,6 +241,7 @@ def best_plan(
     history: Sequence[LoadState],
     percent: float,
     force_on: bool,
+    allow_negative_off: bool = True,
 ) -> tuple[tuple[bool, ...], float]:
     """Enumerate every plan; return the cheapest, then fewest off, then earliest off."""
     past = look_back(history, limits)
@@ -236,7 +252,15 @@ def best_plan(
             plan
             for plan in options
             if keeps_limits(
-                plan, past, prices, limits, rebound, percent, force_on, strict=strict
+                plan,
+                past,
+                prices,
+                limits,
+                rebound,
+                percent,
+                force_on,
+                strict=strict,
+                allow_negative_off=allow_negative_off,
             )
             and (strict or not plan[0] or not trailing_off(past))
         ]
@@ -262,6 +286,7 @@ class Case:
     history: tuple[LoadState, ...]
     percent: float
     force_on: bool
+    allow_negative_off: bool = True
 
 
 @st.composite
@@ -281,6 +306,7 @@ def cases(draw: st.DrawFn, max_horizon: int, max_history: int) -> Case:
         history=tuple(states),
         percent=draw(st.sampled_from([0.0, 0.0, 10.0, 50.0])),
         force_on=draw(st.booleans()),
+        allow_negative_off=draw(st.booleans()),
     )
 
 
@@ -293,6 +319,7 @@ def solve_case(case: Case) -> LoadSchedule:
         case.percent,
         None,
         case.force_on,
+        allow_negative_off=case.allow_negative_off,
     )
 
 
@@ -316,6 +343,7 @@ def test_t1_every_plan_keeps_every_limit_counting_history(case: Case) -> None:
         case.percent,
         case.force_on,
         strict=False,
+        allow_negative_off=case.allow_negative_off,
     )
     # A run in progress below M is abandoned only by turning on right now.
     assert (
@@ -328,6 +356,7 @@ def test_t1_every_plan_keeps_every_limit_counting_history(case: Case) -> None:
             case.percent,
             case.force_on,
             strict=True,
+            allow_negative_off=case.allow_negative_off,
         )
         or result.state is ON
     )
@@ -340,6 +369,13 @@ def test_t1_every_plan_keeps_every_limit_counting_history(case: Case) -> None:
     }:
         assert result.state is ON
     assert result.state is result.plan[0].state
+    if not case.allow_negative_off:
+        run_now = trailing_off(past)
+        forced = max(0, case.limits.min_off_run - run_now) if run_now else 0
+        for t, quarter in enumerate(result.plan):
+            if quarter.state is OFF and quarter.price < 0:
+                assert t < forced
+                assert all(q.state is OFF for q in result.plan[: t + 1])
 
 
 # --- T2: the cost is the brute-force minimum -------------------------------------------
@@ -358,6 +394,7 @@ def test_t2_plan_is_the_cheapest_then_fewest_off_then_earliest(case: Case) -> No
         case.history,
         case.percent,
         case.force_on,
+        case.allow_negative_off,
     )
 
     past = look_back(case.history, case.limits)
@@ -1765,6 +1802,377 @@ def test_t13_a_192_quarter_horizon_at_rebound_two_solves_within_ten_seconds(
     assert all(states[i : i + 96].count("-") <= 32 for i in range(len(states)))
 
 
+# --- no off at a negative price --------------------------------------------------------
+
+
+def pair(
+    prices: Sequence[float],
+    limits: Limits,
+    rebound: float,
+    history: str = "",
+    **kw: object,
+) -> tuple[LoadSchedule, LoadSchedule]:
+    """The same snapshot planned with the option True and with it False."""
+    allowed = run(prices, limits, rebound, history, allow_negative_off=True, **kw)
+    kept = run(prices, limits, rebound, history, allow_negative_off=False, **kw)
+    return allowed, kept
+
+
+def oracle_plan(
+    prices: Sequence[float],
+    limits: Limits,
+    rebound: float,
+    history: str = "",
+    percent: float = 0.0,
+    force_on: bool = False,
+    allow: bool = False,
+) -> tuple[bool, ...]:
+    return best_plan(prices, limits, rebound, hist(history), percent, force_on, allow)[
+        0
+    ]
+
+
+def states(result: LoadSchedule) -> tuple[bool, ...]:
+    return tuple(q.state is OFF for q in result.plan)
+
+
+def assert_no_negative_off(result: LoadSchedule, forced: int = 0) -> None:
+    for index, quarter in enumerate(result.plan):
+        if quarter.state is OFF and quarter.price < 0:
+            assert index < forced
+
+
+@pytest.mark.parametrize(
+    ("prices", "limits", "rebound"),
+    [
+        ([-1.0, -1.0, -4.0, -1.0, -1.0], lim(5, 5, 5, 0, 1), 2.0),
+        ([-3.0] * 5, lim(1, 5, 5, 1, 1), 2.0),
+    ],
+)
+def test_option_false_keeps_a_negative_quarter_in_a_cheap_stretch_on(
+    prices: list[float], limits: Limits, rebound: float
+) -> None:
+    allowed, kept = pair(prices, limits, rebound)
+
+    assert any(q.state is OFF and q.price < 0 for q in allowed.plan)
+    assert shape(kept) == "+" * len(prices)
+    assert_no_negative_off(kept)
+    assert states(kept) == oracle_plan(prices, limits, rebound)
+
+
+@pytest.mark.parametrize("size", [4, 16])
+def test_option_false_flat_negative_at_rebound_two_plans_all_on(size: int) -> None:
+    allowed, kept = pair([-2.0] * size, lim(4, 8, 8, 1, 1), 2.0)
+
+    assert "-" in shape(allowed)
+    assert shape(kept) == "+" * size
+    assert kept.state is ON
+    assert kept.reason.code in {ReasonCode.PLANNED_ON, ReasonCode.NO_SAVING}
+
+
+def test_option_false_one_quarter_horizon_with_a_negative_price_is_on() -> None:
+    _, kept = pair([-3.0], lim(4, 4, 4), 2.0)
+
+    assert shape(kept) == "+"
+    assert kept.state is ON
+
+
+@pytest.mark.parametrize("tiny", [-1e-12, -5e-324])
+def test_option_false_treats_the_smallest_negatives_as_negative(tiny: float) -> None:
+    prices = [5.0, tiny, 5.0, 5.0]
+    limits = lim(2, 4, 4, 0, 2)
+
+    allowed, kept = pair(prices, limits, 0.0)
+
+    assert allowed.plan[1].state is OFF
+    assert kept.plan[1].state is ON
+    assert_no_negative_off(kept)
+    assert states(kept) == oracle_plan(prices, limits, 0.0)
+
+
+@pytest.mark.parametrize("zero", [0.0, -0.0])
+def test_option_false_does_not_count_zero_or_negative_zero_as_negative(
+    zero: float,
+) -> None:
+    prices = [3.0, zero, zero, 3.0, 3.0, 3.0]
+
+    allowed, kept = pair(prices, lim(2, 2, 6), 0.0)
+
+    assert "-" in shape(allowed)
+    assert allowed == kept
+
+
+def test_option_false_zero_and_negative_zero_plan_the_same_states() -> None:
+    plus = run(
+        [3.0, 0.0, 0.0, 3.0, 3.0, 3.0], lim(2, 2, 6), 0.0, allow_negative_off=False
+    )
+    minus = run(
+        [3.0, -0.0, -0.0, 3.0, 3.0, 3.0], lim(2, 2, 6), 0.0, allow_negative_off=False
+    )
+
+    assert shape(plus) == shape(minus)
+
+
+def test_option_false_forced_continuation_runs_to_its_minimum_but_no_further() -> None:
+    prices = [-1.0, 1.0, -1.0, -50.0, 1.0]
+    limits = lim(4, 4, 4, 1, 3)
+
+    allowed, kept = pair(prices, limits, 1.0, "+-")
+
+    assert shape(allowed) == "---++"
+    assert shape(kept) == "--+++"
+    assert kept.state is OFF
+    assert kept.reason.code is ReasonCode.MIN_OFF_RUN
+    assert_no_negative_off(kept, forced=2)
+    assert allowed != kept
+    assert states(kept) == oracle_plan(prices, limits, 1.0, "+-")
+
+
+def test_option_false_forced_continuation_over_a_negative_start() -> None:
+    allowed, kept = pair([-5.0, -5.0, 3.0, 3.0], lim(4, 4, 4, 1, 3), 1.0, "+-")
+
+    assert shape(kept) == "--++"
+    assert kept.reason.code is ReasonCode.MIN_OFF_RUN
+    assert shape(allowed) == "--++"
+
+
+def test_option_false_forced_continuation_with_all_negative_prices() -> None:
+    _, kept = pair([-2.0] * 6, lim(4, 4, 4, 1, 3), 1.0, "+-")
+
+    assert shape(kept) == "--++++"
+    assert kept.reason.code is ReasonCode.MIN_OFF_RUN
+
+
+def test_option_false_extension_into_a_negative_quarter_is_dropped() -> None:
+    prices = [-5.0] * 6
+    limits = lim(4, 4, 6, 1, 3)
+
+    allowed, kept = pair(prices, limits, 2.0, "+-")
+
+    assert shape(allowed) == "---+++"
+    assert shape(kept) == "--++++"
+    assert states(kept) == oracle_plan(prices, limits, 2.0, "+-")
+
+
+@pytest.mark.parametrize("history", ["+--", "+---"])
+def test_option_false_no_forced_continuation_once_the_run_reached_the_minimum(
+    history: str,
+) -> None:
+    prices = [-5.0, -5.0, 3.0, 3.0]
+    limits = lim(4, 4, 4, 1, 2)
+
+    allowed, kept = pair(prices, limits, 2.0, history)
+
+    assert allowed.plan[0].state is OFF
+    assert kept.plan[0].state is ON
+    assert_no_negative_off(kept)
+    assert states(kept) == oracle_plan(prices, limits, 2.0, history)
+
+
+@pytest.mark.parametrize(
+    ("limits", "history", "force_on", "code"),
+    [
+        (lim(4, 4, 4, 1, 2), "+--", True, ReasonCode.FORCED_ON),
+        (lim(2, 4, 4, 1, 1), "+--", False, ReasonCode.MAX_OFF_RUN),
+        (lim(4, 2, 4, 1, 1), "+--", False, ReasonCode.WINDOW_BUDGET),
+    ],
+)
+def test_option_false_guards_still_win_over_negative_prices(
+    limits: Limits, history: str, force_on: bool, code: ReasonCode
+) -> None:
+    prices = [-5.0, -5.0, -5.0, 3.0]
+
+    allowed, kept = pair(prices, limits, 2.0, history, force_on=force_on)
+
+    assert kept.reason.code is code
+    assert kept.plan[0].state is ON
+    assert allowed.plan[0].state is ON
+    assert states(kept) == oracle_plan(prices, limits, 2.0, history, force_on=force_on)
+
+
+def test_option_false_force_on_equals_the_default_result() -> None:
+    prices = [-4.0, 3.0, -2.0, 5.0]
+
+    allowed, kept = pair(prices, lim(4, 4, 4, 1, 1), 1.0, "--", force_on=True)
+
+    assert kept.reason.code is ReasonCode.FORCED_ON
+    assert shape(kept) == shape(allowed)
+    assert kept.state is ON
+
+
+@pytest.mark.parametrize(
+    ("prices", "history"),
+    [([-3.0], "+-"), ([-3.0, -3.0], "+-"), ([-3.0], "")],
+)
+def test_option_false_short_horizons_do_not_fail(
+    prices: list[float], history: str
+) -> None:
+    limits = lim(4, 4, 4, 1, 4 if len(prices) == 2 else 3)
+
+    _, kept = pair(prices, limits, 2.0, history)
+
+    assert states(kept) == oracle_plan(prices, limits, 2.0, history)
+    if history == "+-":
+        assert kept.plan[0].state is OFF
+
+
+@pytest.mark.parametrize("history", ["", "+-", "+-+", "++++"])
+def test_option_false_all_negative_tight_limits_are_feasible(history: str) -> None:
+    prices = [-1.0] * 8
+    limits = lim(2, 1, 2, 0, 1)
+
+    _, kept = pair(prices, limits, 2.0, history)
+
+    assert len(kept.plan) == 8
+    assert states(kept) == oracle_plan(prices, limits, 2.0, history)
+    assert_no_negative_off(kept, forced=0 if "-" not in history[-1:] else 1)
+
+
+def test_option_false_window_budget_exhausted_by_history_with_negative_prices() -> None:
+    _, kept = pair([-1.0] * 6, lim(2, 1, 3, 0, 1), 0.0, "+-+")
+
+    assert shape(kept) == "+" * 6
+
+
+def test_option_false_tail_quarter_after_an_off_arc_may_be_negative() -> None:
+    prices = [4.0, 4.0, -5.0, -5.0]
+    limits = lim(2, 2, 4, 0, 1)
+
+    allowed, kept = pair(prices, limits, 2.0)
+
+    assert shape(kept) == "--++"
+    assert kept == allowed
+    assert states(kept) == oracle_plan(prices, limits, 2.0)
+
+
+def test_option_false_off_before_a_negative_tail_matches_the_oracle() -> None:
+    prices = [5.0, 5.0, -1.0, 5.0, 5.0]
+    limits = lim(5, 5, 5, 0, 1)
+
+    _, kept = pair(prices, limits, 2.0)
+
+    assert kept.plan[2].state is ON
+    assert states(kept) == oracle_plan(prices, limits, 2.0)
+
+
+def test_option_false_min_saving_percent_applies_to_the_remaining_arcs() -> None:
+    prices = [5.0, 5.0, -3.0, 5.0, 5.0, 1.0, 1.0, 1.0]
+    limits = lim(2, 2, 8)
+
+    _, kept = pair(prices, limits, 0.0, percent=10.0)
+
+    assert kept.plan[2].state is ON
+    assert_no_negative_off(kept)
+    assert states(kept) == oracle_plan(prices, limits, 0.0, percent=10.0)
+
+
+def test_option_omitted_equals_explicit_true_on_negative_prices() -> None:
+    prices = [3.0, -2.0, 3.0, 3.0]
+    limits = lim(4, 4, 4, 1, 1)
+    omitted = schedule(LoadSnapshot(T0, Load(limits, 1.5), series(prices)))
+    explicit = run(prices, limits, 1.5, allow_negative_off=True)
+
+    assert omitted == explicit
+
+
+def test_option_false_figures_keep_the_unconstrained_always_on_baseline() -> None:
+    prices = [-2.0] * 8
+    limits = lim(4, 4, 4)
+
+    allowed, kept = pair(prices, limits, 2.0, power=2.0)
+
+    assert kept.always_on_cost == allowed.always_on_cost
+    assert kept.planned_cost == kept.always_on_cost
+    assert kept.saving == 0.0
+    assert kept.saving_percent == 0.0
+    assert kept.reason.code is ReasonCode.NO_SAVING
+    assert allowed.planned_cost is not None
+    assert allowed.always_on_cost is not None
+    assert allowed.planned_cost < allowed.always_on_cost
+
+
+@pytest.mark.parametrize("percent", [0.0, 50.0])
+def test_option_false_saving_is_never_negative_beyond_a_forced_run(
+    percent: float,
+) -> None:
+    prices = [5.0, 5.0, -3.0, 5.0, 5.0, 1.0, 1.0, 1.0]
+
+    _, kept = pair(prices, lim(2, 2, 8), 0.0, power=1.0, percent=percent)
+
+    assert kept.saving is not None
+    assert kept.saving >= 0
+    assert kept.saving == pytest.approx(kept.always_on_cost - kept.planned_cost)  # type: ignore[operator]  # money fields set with power_kw
+
+
+def test_option_false_repeated_calls_are_equal_and_the_input_is_unchanged() -> None:
+    snapshot = snap(
+        [-1.0, 1.0, -1.0, -50.0, 1.0],
+        lim(4, 4, 4, 1, 3),
+        1.0,
+        "+-",
+        allow_negative_off=False,
+    )
+    copy_of = copy.deepcopy(snapshot)
+
+    assert schedule(snapshot) == schedule(snapshot)
+    assert snapshot == copy_of
+    assert snapshot.load.allow_off_at_negative_price is False
+
+
+def test_option_false_end_to_end_through_the_public_package() -> None:
+    import energy_optimization.interruptible as package
+
+    load = package.Load(package.Limits(4, 4, 4), 2.0, allow_off_at_negative_price=False)
+    default = package.Load(package.Limits(4, 4, 4), 2.0)
+    prices = series([-2.0] * 8)
+
+    kept = package.schedule(package.LoadSnapshot(T0, load, prices))
+    allowed = package.schedule(package.LoadSnapshot(T0, default, prices))
+
+    assert "-" in shape(allowed)
+    assert shape(kept) == "+" * 8
+    assert kept.state is ON
+    assert kept.reason.code in {ReasonCode.PLANNED_ON, ReasonCode.NO_SAVING}
+
+
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(cases(max_horizon=10, max_history=8))
+def test_option_false_with_power_keeps_the_money_figures_finite(case: Case) -> None:
+    result = run(
+        case.prices,
+        case.limits,
+        case.rebound,
+        case.history,
+        case.percent,
+        1.0,
+        case.force_on,
+        allow_negative_off=False,
+    )
+
+    assert result.planned_cost is not None
+    assert result.saving is not None
+    assert result.saving == pytest.approx(result.always_on_cost - result.planned_cost)  # type: ignore[operator]  # set with power_kw
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])
+def test_t13_a_192_quarter_horizon_with_the_option_false_solves_within_ten_seconds(
+    seed: int,
+) -> None:
+    import random
+
+    rng = random.Random(seed)
+    day = [4.0 + 3.0 * ((t % 96) / 96) + rng.uniform(-6.0, 1.5) for t in range(192)]
+    snapshot = snap(day, lim(8, 32, 96, 4, 2), 2.0, allow_negative_off=False)
+
+    began = time.perf_counter()
+    result = schedule(snapshot)
+    elapsed = time.perf_counter() - began
+
+    assert elapsed < 10.0
+    assert len(result.plan) == 192
+    assert_no_negative_off(result)
+
+
 # --- the showcase ----------------------------------------------------------------------
 
 
@@ -1776,3 +2184,9 @@ def test_showcase_runs(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "plan (# on, . off)" in out
     assert "forced: on (forced_on)" in out
+    assert "negative prices, off allowed True: " in out
+    assert "negative prices, off allowed False: " in out
+    line = next(x for x in out.splitlines() if "off allowed False" in x)
+    assert "." not in line.split(": ", 1)[1].split("  ")[0]
+    true_line = next(x for x in out.splitlines() if "off allowed True" in x)
+    assert "." in true_line.split(": ", 1)[1].split("  ")[0]

@@ -1,9 +1,11 @@
 """Tests for energy_optimization.interruptible.model (T7, T8): validation of the inputs."""
 
+import dataclasses
 import math
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 
+import numpy as np
 import pytest
 
 from energy_optimization.common import ConfigError, PriceInterval, PriceSeries
@@ -269,7 +271,12 @@ def test_load_valid_rebound_two_still_reports_later_fields(
     kwargs: dict[str, float], field: str
 ) -> None:
     with pytest.raises(ConfigError) as error:
-        Load(lim(1, 1, 1), 2, **kwargs)
+        Load(
+            lim(1, 1, 1),
+            2,
+            min_saving_percent=kwargs.get("min_saving_percent", 0.0),
+            power_kw=kwargs.get("power_kw"),
+        )
     assert field_of(error) == field
 
 
@@ -285,7 +292,14 @@ def test_load_stays_frozen_with_an_unchanged_signature() -> None:
         load.rebound = 1.0  # type: ignore[misc]  # proving frozenness
     assert package.Load is Load
     parameters = inspect.signature(Load).parameters
-    assert list(parameters) == ["limits", "rebound", "min_saving_percent", "power_kw"]
+    assert list(parameters) == [
+        "limits",
+        "rebound",
+        "min_saving_percent",
+        "power_kw",
+        "allow_off_at_negative_price",
+    ]
+    assert parameters["allow_off_at_negative_price"].default is True
     assert parameters["min_saving_percent"].default == 0.0
     assert parameters["power_kw"].default is None
 
@@ -454,3 +468,91 @@ def test_showcase_runs(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "look-back: 15 quarters" in out
     assert "field=min_off_run" in out
+
+
+# --- allow_off_at_negative_price -------------------------------------------------------
+
+
+def test_load_option_defaults_to_a_real_true() -> None:
+    load = Load(lim(1, 1, 1), 1.0)
+
+    assert load.allow_off_at_negative_price is True
+
+
+def test_load_option_is_the_last_field_in_a_pinned_list() -> None:
+    names = [f.name for f in dataclasses.fields(Load)]
+
+    assert names == [
+        "limits",
+        "rebound",
+        "min_saving_percent",
+        "power_kw",
+        "allow_off_at_negative_price",
+    ]
+
+
+def test_load_option_false_is_stored_positionally() -> None:
+    load = Load(lim(1, 1, 1), 1.0, 0.0, None, False)
+
+    assert load.allow_off_at_negative_price is False
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_load_option_keyword_value_is_stored_as_given(value: bool) -> None:
+    load = Load(lim(1, 1, 1), 1.0, allow_off_at_negative_price=value)
+
+    assert load.allow_off_at_negative_price is value
+
+
+@pytest.mark.parametrize("value", [1, 0, None, "yes", 1.0, np.True_, "", []])
+def test_load_option_refuses_non_bools_naming_the_field(value: object) -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), 1.0, allow_off_at_negative_price=value)  # type: ignore[arg-type]  # proving the refusal
+
+    assert field_of(error) == "allow_off_at_negative_price"
+    assert "allow_off_at_negative_price" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field"),
+    [
+        ({"rebound": 3, "allow_off_at_negative_price": 1}, "rebound"),
+        (
+            {"rebound": 1.0, "power_kw": -1.0, "allow_off_at_negative_price": None},
+            "power_kw",
+        ),
+        (
+            {
+                "rebound": 1.0,
+                "min_saving_percent": -1,
+                "allow_off_at_negative_price": "x",
+            },
+            "min_saving_percent",
+        ),
+    ],
+)
+def test_load_option_is_checked_after_every_other_field(
+    kwargs: dict[str, object], field: str
+) -> None:
+    with pytest.raises(ConfigError) as error:
+        Load(lim(1, 1, 1), **kwargs)  # type: ignore[arg-type]  # proving check order
+
+    assert field_of(error) == field
+
+
+def test_load_option_is_frozen() -> None:
+    load = Load(lim(1, 1, 1), 1.0)
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        load.allow_off_at_negative_price = False  # type: ignore[misc]  # proving frozenness
+
+
+def test_load_option_is_carried_by_the_public_package() -> None:
+    import energy_optimization.common as common
+    import energy_optimization.interruptible as package
+
+    load = package.Load(package.Limits(1, 1, 1), 1.0, allow_off_at_negative_price=False)
+
+    assert load.allow_off_at_negative_price is False
+    with pytest.raises(common.ConfigError):
+        package.Load(package.Limits(1, 1, 1), 1.0, allow_off_at_negative_price=1)  # type: ignore[arg-type]  # proving the refusal
