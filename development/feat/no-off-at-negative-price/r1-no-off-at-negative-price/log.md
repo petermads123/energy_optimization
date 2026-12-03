@@ -272,3 +272,10 @@ Cases (deduplicated across the four lenses):
 - Hypothesis T1/T2 with the option drawn and the oracle applying the rule incl. forced continuation; T13 timing with the option False.
 - Showcases of scheduler and model.
 Dropped as duplicates: the repeated "purity" and "default vs True" variants are folded into one test each.
+
+## 6. Write tests
+
+- `tests/test_interruptible_model.py`: default, positional and keyword storage, pinned field list, refusals (1, 0, None, "yes", 1.0, "", [], np.True_), check order, frozen, public re-export; the signature pin gained the new name.
+- `tests/test_interruptible_schedule.py`: oracle (`keeps_limits`, `best_plan`) applies the rule incl. forced continuation; `snap()`/`run()` take `allow_negative_off`; `Case`/`cases()` draw it; T1 asserts negative OFF only inside the forced continuation; T2 passes it to the oracle; ~30 hand-checked tests (single negative quarter, flat negative, tiny negatives, 0/-0.0, forced continuation and its boundaries, guards, short horizons, tight limits, tails, min saving, figures, purity, public package, T13 timing with the option False); showcase asserts the third case.
+- Hand cases were confirmed against the default before asserting a difference.
+- Result: 364 passed in the two files; ruff and mypy clean. No failures to report.
