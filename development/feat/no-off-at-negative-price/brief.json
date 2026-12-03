@@ -4,10 +4,19 @@
   "title": "No off at negative price",
   "branch": "feat/no-off-at-negative-price",
   "bump": "minor",
-  "status": "concept",
+  "status": "rounds",
   "summary": "Load option: an interruptible load is never planned off in a quarter with a negative price",
-  "current_round": 0,
-  "rounds": [],
+  "current_round": 1,
+  "rounds": [
+    {
+      "n": 1,
+      "name": "No off at negative price",
+      "slug": "no-off-at-negative-price",
+      "branch": "feat/no-off-at-negative-price--r1",
+      "status": "planned",
+      "summary": "Load.allow_off_at_negative_price; arc filters in the scheduler; oracle and tests"
+    }
+  ],
   "pr": "",
   "kind": "feature"
 }

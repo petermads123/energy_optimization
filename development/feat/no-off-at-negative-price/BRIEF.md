@@ -1,26 +1,67 @@
 # No off at negative price
 
-## Concept
+## Goal
 
-Peter's rule (2026-12-03), for the Home Assistant app `forbrugsstyring`: a load must never be
-switched off while the price is negative. Today the scheduler can plan an off period over a
-negative-price quarter: at rebound above 1 a flat negative price even favours it (round 1 of
-`feat/rebound-above-one`, answer (a)), and at rebound ≤ 1 an off run can span a negative
-quarter when the prices around it vary. Peter delegated the design; decided: an option on
-`Load` in `energy_optimization.interruptible`.
+An interruptible load can be told never to be off in a quarter with a negative price. Peter's
+rule (2026-12-03) for the Home Assistant app `forbrugsstyring`: a load must never be switched
+off while the price is negative, whatever its rebound. `Load` gains
+`allow_off_at_negative_price: bool = True`; with `False` the scheduler offers no off period
+that covers a quarter priced below 0. The default keeps 0.3.0's behaviour exactly.
 
-- `Load` gains a keyword field with a default that keeps today's behaviour (e.g.
-  `allow_off_at_negative_price: bool = True`). With it off, the scheduler plans no off quarter
-  whose price is negative (< 0; a price of exactly 0 is not negative).
-- The rule is built into which arcs exist, like the other limits, so the plan, the saving and
-  the reason all agree with what will happen.
-- History is still a commitment: an off run in progress continues to its minimum off run
-  (device protection) even into a negative quarter, but is never extended past it into one.
-- No new reason code unless the rounds find one needed.
+## Out of scope
 
-- Branch: `feat/no-off-at-negative-price`
-- Bump: `minor` (0.3.0 → 0.4.0): a new optional field with a default; every existing caller
-  keeps working.
+- New MILP rows or solver options; the rule is a filter on the arcs.
+- A new `ReasonCode` member or new reason texts.
+- Changing the always-on baseline in the figures (it stays unconstrained).
+- Unpriced quarters and quarters past the horizon (never in `prices`).
+- The caller's change in `petermads123/home-assistant` (`feat/forbrug-indhentning-200`).
+- STRUCTURE.md, README.md, DEVLOG.md and the version: written by `/finish`.
+
+## Acceptance criteria
+
+- **F1** `Load` takes `allow_off_at_negative_price` as its last field, default `True`; a
+  non-bool (`1`, `0`, `None`, `"yes"`) is refused with `ConfigError` naming the field.
+- **F2** With `False`, no planned off quarter has a price below 0, except the forced minimum of
+  an off run in progress (`[0, shortest)`), which still continues; such a run is never extended
+  past its minimum into a negative quarter. A price of 0 or -0.0 is not negative.
+- **F3** The hypothesis properties (T1 no limit broken, T2 plan equals the brute-force oracle)
+  draw the option; the oracle applies the same rule, forced continuation included; T1 also
+  asserts directly that no off quarter beyond the forced minimum is negative when it is `False`.
+- **F4** With the default every plan equals 0.3.0's: the existing tests pass unchanged, except
+  the pinned `Load` field list (`tests/test_interruptible_model.py:288`) gaining the new name.
+- **F5** The version is raised to 0.4.0 (minor).
+
+## Rounds
+
+### Round 1 — No off at negative price (`no-off-at-negative-price`)
+
+- Scope: the field, validation and docstring in `interruptible/model.py`; the filters in
+  `scheduler.py` `_arcs` (off arcs) and `_run_arcs` (extensions beyond `shortest`), using a
+  prefix count of negative quarters; the `schedule` docstring; a third `scheduler.main()` case;
+  tests in `tests/test_interruptible_model.py` and `tests/test_interruptible_schedule.py`
+  (oracle, `Case`/`cases()`, `snap()` keyword, hand-checked cases: default unchanged, a
+  negative quarter inside a cheap stretch kept on, a flat negative price at rebound 2 kept on,
+  a forced continuation through a negative quarter, no extension into one, 0 and -0.0 allowed).
+- Depends on: nothing.
+
+## Building blocks and risks
+
+See *Scout findings* below; in short: filter arcs in `scheduler.py:199-208` and
+`:225-250`, never drop `shortest`, keep the always-on baseline (`:589-595`) unconstrained,
+`price < 0` strictly, add the field last so positional callers keep working, update the pinned
+field list at `tests/test_interruptible_model.py:288`, and mirror the rule in the oracle
+(`tests/test_interruptible_schedule.py:139-252`) including the forced continuation.
+
+## Decisions
+
+- Peter delegated the design (2026-12-03): the rule lives in `energy_optimization` as a `Load`
+  option rather than as a force-on in the app, so the plan shows what will happen.
+- Name `allow_off_at_negative_price`, default `True` (today's behaviour); the app sets `False`.
+- "Negative" is `price < 0`; 0 and -0.0 are allowed.
+- History is a commitment: an off run in progress continues to its minimum off run even into a
+  negative quarter (device protection), never beyond it.
+- No new reason code: PLANNED_ON or NO_SAVING as today.
+- Bump `minor` (0.4.0). One round.
 
 ## Scout findings
 
