@@ -17,6 +17,6 @@
       "summary": "Load.allow_off_at_negative_price; arc filters in the scheduler; oracle and tests"
     }
   ],
-  "pr": "",
+  "pr": "https://github.com/petermads123/energy_optimization/pull/11",
   "kind": "feature"
 }
