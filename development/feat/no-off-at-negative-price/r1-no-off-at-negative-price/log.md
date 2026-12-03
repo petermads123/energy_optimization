@@ -283,3 +283,15 @@ Dropped as duplicates: the repeated "purity" and "default vs True" variants are 
 ## 7. Run tests
 
 - 2026-12-03: selected 4 of 18: tests/test_common.py (imports energy_optimization.interruptible.model), tests/test_interruptible_model.py (changed), tests/test_interruptible_result.py (imports energy_optimization.interruptible.model), tests/test_interruptible_schedule.py (changed); 442 passed; ruff check, ruff format --check, mypy clean
+
+## 8. Concept check
+
+- checker 1: pass. Meets its concept; model field last with default and bool check; scheduler `_arcs` and `_run_arcs` filters as planned; baseline untouched; showcase third case differs by setting; 442 passed, ruff and mypy clean at the gate.
+- checker 2: pass. Meets concept and acceptance criteria; 364 tests in the model and schedule files pass; showcase prints the new case; nothing out of scope touched.
+- checker 3: pass. No blocking gap; AC3, AC6 and AC7 rest on the 48 negative/forced tests and the logged gate results. Version bump is for /finish.
+
+Majority: pass (3 of 3).
+
+## 9. Close
+
+Round 1 merged into feat/no-off-at-negative-price.
