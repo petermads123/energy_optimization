@@ -3,6 +3,20 @@
 One entry per version, newest first: what changed, then the files it touched. `/finish`
 writes each entry in the commit that opens the pull request.
 
+## 0.4.0 — 2026-12-03
+
+An interruptible load can now be told never to switch off while the price is negative:
+`Load` has a new last field, `allow_off_at_negative_price` (default `True`, so existing
+callers behave as before). With `False` the scheduler plans no off period over a quarter
+priced below 0; an off run already in progress still continues to its minimum, and never
+beyond it. The `main()` showcase gains a case that prints both settings on flat negative prices.
+
+Files:
+- `src/energy_optimization/interruptible/model.py`, `src/energy_optimization/interruptible/scheduler.py`
+- `tests/test_interruptible_model.py`, `tests/test_interruptible_schedule.py`
+- `development/` (the feature's state)
+- `STRUCTURE.md`, `README.md`, `DEVLOG.md`, `pyproject.toml`
+
 ## 0.3.0 — 2026-12-02
 
 An interruptible load's `rebound` may now be anything from 0 to 2, where it used to stop at 1.

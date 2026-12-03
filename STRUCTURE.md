@@ -269,7 +269,7 @@ non-finite numbers refused. Per-field ranges are checked first, then the cross-c
 |---|---|
 | `class LoadState(StrEnum)`: `ON = "on"`, `OFF = "off"` | A quarter's state, in history, plan and decision. |
 | `Limits(max_off_run: int, window_off_budget: int, window_length: int, min_on_after_off: int = 0, min_off_run: int = 1)`; property `history_needed -> int` | X, Y, Z, N and M. X, Y, Z, M at least 1, N at least 0 (0 behaves as 1); Y at most Z (names `window_off_budget`); M at most X and at most Y (names `min_off_run`). `history_needed` is `max(Z - 1, X, N)`. |
-| `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float \| None = None)` | `rebound` in [0, 2] (above 1 the on-quarters after an off period cost more than the energy saved); `min_saving_percent` at least 0; `power_kw` above 0 or None. |
+| `Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float \| None = None, allow_off_at_negative_price: bool = True)` | `rebound` in [0, 2] (above 1 the on-quarters after an off period cost more than the energy saved); `min_saving_percent` at least 0; `power_kw` above 0 or None; `allow_off_at_negative_price` a bool (checked last), False meaning never planned off in a quarter priced below 0 (0 and -0.0 are not negative), except the forced minimum of an off run in progress. |
 | `LoadSnapshot(now: datetime, load: Load, prices: PriceSeries, history: tuple[LoadState, ...] = (), force_on: bool = False)` | One call's input; `history` oldest first, any ordered iterable accepted (a string, set or mapping is refused), a non-`LoadState` entry refused naming its index. |
 | `main() -> None` | Showcase: a fridge's limits and a snapshot, then `ConfigError` for M > X. |
 
@@ -291,7 +291,7 @@ The scheduler: a shortest path over the quarter boundaries of the priced horizon
 the sliding windows as side constraints, solved as a MILP by HiGHS through
 `scipy.optimize.milp` in two levels (cost, then fewest off quarters, earlier first). Off
 arcs carry the rebound of the off period on the on-quarters after it; the limits, the
-minimum saving and the end-of-horizon rule decide which arcs exist. History is a
+minimum saving, the end-of-horizon rule and `allow_off_at_negative_price` False (no off arc or run extension covers a quarter priced below 0) decide which arcs exist. History is a
 commitment: an off run in progress continues to its minimum, history that already breaks
 a limit is accepted and the quarters it constrains are on. Deterministic: one thread, a
 fixed node budget (`NODE_LIMIT`), no time limit; a solve HiGHS reports infeasible or
@@ -302,7 +302,7 @@ without a point is retried once with presolve off. The module is named `schedule
 |---|---|
 | `NODE_LIMIT: int` | Branch-and-bound nodes allowed per level solve (8000). |
 | `schedule(snapshot: LoadSnapshot) -> LoadSchedule` | Plan the load; `SolverError` when a solve has no point (or status 2) after its one retry with presolve off, or at once on a status other than 0, 1 or a node-budget 4 when it has a point. |
-| `main() -> None` | Showcase: a fridge across an evening price peak, then the same load with the override on. |
+| `main() -> None` | Showcase: a fridge across an evening price peak, then the same load with the override on, then a flat negative price at rebound 2 planned with `allow_off_at_negative_price` True and False. |
 
 ## Tests: `tests/`
 
@@ -439,7 +439,7 @@ fold; the grid helpers and price types; and the `main` showcase.
 
 Covers `src/energy_optimization/interruptible/model.py` (T7, T8): `Limits` range checks
 before cross-checks and the field each names, integral floats, bools and fractions per field,
-`history_needed`; `Load` bounds for `rebound` (0 to 2: the accepted set stored as floats, the refused set and exact messages, numpy floats, check order, no leak into `common` or `ev`), `min_saving_percent` and `power_kw`;
+`history_needed`; `Load` bounds for `rebound` (0 to 2: the accepted set stored as floats, the refused set and exact messages, numpy floats, check order, no leak into `common` or `ev`), `min_saving_percent` and `power_kw`; `allow_off_at_negative_price` (default True, positional and keyword storage, the pinned field list, non-bool refusals naming the field, checked last, frozen);
 `LoadSnapshot` history normalisation, the index named in a bad entry, unordered history
 refused, `force_on`, naive `now`, wrong `load` and `prices`; the `LoadState` members and values; and the `main` showcase.
 
@@ -464,8 +464,8 @@ table and its precedence, including no price for the current quarter, an unprice
 the horizon, and prices that start after or end before now (T14); the solver retry and
 failure statuses through a spy that patches the `scheduler` module (T16); a naive `now`
 refused with `ConfigError` naming `now` (T7); `N = 0` behaving as `N = 1`; hand-checked
-plans, with unsorted price intervals read in time order and prices beyond a gap ignored; and
-the `main` showcase.
+plans, with unsorted price intervals read in time order and prices beyond a gap ignored; `allow_off_at_negative_price` False (both properties draw the option and their oracles apply the rule; hand-checked: a single negative quarter, flat negative prices at rebound 2, tiny negatives, 0 and -0.0 unchanged, the forced continuation of an off run in progress and its boundaries, the guards, horizon edges, tight limits, tails, minimum saving, figures, purity, timing); and
+the `main` showcase, including its negative-price case.
 
 ### `tests/test_guard_git.py`
 
