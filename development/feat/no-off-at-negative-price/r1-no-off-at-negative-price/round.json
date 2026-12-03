@@ -4,7 +4,7 @@
   "name": "No off at negative price",
   "branch": "feat/no-off-at-negative-price--r1",
   "status": "running",
-  "step": 7,
+  "step": 8,
   "steps": [
     "Conceptualize",
     "Plan",
@@ -18,5 +18,5 @@
   ],
   "attempt": 0,
   "question": "",
-  "note": "wrote model and schedule tests for the option; all pass"
+  "note": "selected 4 of 18: tests/test_common.py (imports energy_optimization.interruptible.model), tests/test_interruptible_model.py (changed), tests/test_interruptible_result.py (imports energy_optimization.interruptible.model), tests/test_interruptible_schedule.py (changed); 442 passed; ruff check, ruff format --check, mypy clean"
 }
