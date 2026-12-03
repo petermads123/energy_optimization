@@ -113,12 +113,17 @@ class Load:
             at least 0.
         power_kw: Steady-state power while running, in kW; used only for the money
             figures. None when not known.
+        allow_off_at_negative_price: False means the load is never planned off
+            in a quarter priced below 0 (0 and -0.0 are not negative); an off
+            run already in progress still continues to its minimum, even into a
+            negative quarter, and never beyond it.
     """
 
     limits: Limits
     rebound: float
     min_saving_percent: float = 0.0
     power_kw: float | None = None
+    allow_off_at_negative_price: bool = True
 
     def __post_init__(self) -> None:
         """Validate the load."""
@@ -137,6 +142,7 @@ class Load:
             if power <= 0:
                 raise fail("power_kw", f"must be > 0, got {power}")
             set_field(self, "power_kw", power)
+        check_bool("allow_off_at_negative_price", self.allow_off_at_negative_price)
 
 
 @dataclass(frozen=True)

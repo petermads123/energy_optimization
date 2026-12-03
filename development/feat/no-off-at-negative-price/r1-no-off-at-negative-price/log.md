@@ -234,3 +234,18 @@ Private (implementer's freedom within this shape):
 | AC7 | 2, 3 | T1 and T2 with `cases()` drawing the option; oracle rule |
 | AC8 | 1, 5 | `test_showcase_runs` (scheduler) and the model showcase test |
 | AC9 | 6 | ruff, format, mypy, selected tests (step 7) |
+
+## 3. Implement
+
+Done as planned, no deviations.
+
+- `model.py`: `Load.allow_off_at_negative_price: bool = True` (last), documented, `check_bool` at the end of `__post_init__`.
+- `scheduler.py`: `_arcs` builds a prefix count `negative` (strict `price < 0`) and breaks the length loop when an off quarter is negative (option False); `_run_arcs` takes `negative` and keeps `shortest` always, dropping longer extras whose `[shortest, extra)` holds a negative quarter; module and `schedule` docstrings; third `main()` case.
+- Ran both showcases. Ruff clean. Pytest: only the pinned field list test fails (expected, step 6). mypy reports one error in `tests/test_interruptible_model.py:272` (`Load(**dict[str, float])` now sees a bool-typed 3rd/4th param); step 6 must fix that test typing.
+
+### Changes
+
+- `energy_optimization.interruptible.model.Load(limits: Limits, rebound: float, min_saving_percent: float = 0.0, power_kw: float | None = None, allow_off_at_negative_price: bool = True)`: new last field; `False` means never planned off in a quarter priced below 0, except the forced minimum of an off run in progress; non-bool raises `ConfigError` naming the field, checked last.
+- `energy_optimization.interruptible.scheduler.schedule(snapshot: LoadSnapshot) -> LoadSchedule`: signature unchanged; honours the option; docstring updated.
+- `energy_optimization.interruptible.scheduler.main() -> None`: third showcase case.
+- Private: `_run_arcs(snapshot, facts, prefix, negative: list[int], guard, horizon) -> list[_Arc]` gained `negative`.
